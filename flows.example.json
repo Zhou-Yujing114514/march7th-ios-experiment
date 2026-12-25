@@ -1,0 +1,18 @@
+[
+  {
+    "id": "custom_demo",
+    "name": "自定义示例流程",
+    "steps": [
+      "dismissOverlays",
+      "clickEnter",
+      { "selectQueue": false },
+      { "waitState": ["game_running", 240000] },
+      { "wait": 1000 },
+      { "click": [960, 540] },
+      { "key": "esc" },
+      { "clickText": ["领取", 10000] },
+      "capture",
+      "releaseAll"
+    ]
+  }
+]

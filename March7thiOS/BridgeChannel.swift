@@ -55,7 +55,7 @@ final class M7FrameChannel: NSObject, WKScriptMessageHandler, @unchecked Sendabl
         }
     }
 
-    func register(_ continuation: @escaping CheckedContinuation<CloudFrame, Error>, for reqId: Int64) {
+    func register(_ continuation: CheckedContinuation<CloudFrame, Error>, for reqId: Int64) {
         lock.withLock { pending[reqId] = continuation }
     }
 

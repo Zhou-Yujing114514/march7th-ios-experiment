@@ -16,13 +16,22 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 
 ## 编译与安装
 
+### 方式一：GitHub 云构建（无需本地 Mac）
+
+- 推送到 `main` 会自动触发 `.github/workflows/ios-build.yml`，在 GitHub 的 `macos-latest` runner 上执行真实 `xcodebuild`，产出 `march7th-ios-unsigned.ipa` 并作为 Actions artifact 上传。
+- **未签名 IPA 不能直接安装到 iPhone**，只用于验证编译与打包。已验证通过：GitHub Actions run `51809374300` 全绿。
+- 想在纯云端产出**可直接安装的签名 IPA**：在仓库 Settings → Secrets and variables → Actions 配置三个 Secret，然后手动触发 `iOS Signed IPA (Personal Team)`：
+  - `IOS_CERT_P12`：个人开发者证书导出的 `.p12` 文件 base64
+  - `IOS_CERT_PASSWORD`：`.p12` 密码
+  - `IOS_MOBILEPROVISION`：对应 Bundle ID 的 Development `.mobileprovision` base64
+
+### 方式二：本地 Xcode
+
 需要 **macOS + Xcode 15+** 与自己的 Apple 开发者账号（免费个人账号即可侧载到自己的 iPhone）：
 
 1. 双击打开 `March7thiOS.xcodeproj`；
 2. 选中 Target `March7thiOS` → Signing & Capabilities → 选择自己的 Team，可按需修改 Bundle Identifier；
 3. 选择自己的 iPhone 作为运行设备，点击 Run（⌘R）安装。
-
-> 无法在 Linux / Windows 上编译 iOS App，本仓库仅提供完整 Xcode 工程源码。
 
 ## 使用步骤
 

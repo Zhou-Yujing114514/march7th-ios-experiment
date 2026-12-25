@@ -1,0 +1,76 @@
+name: iOS Signed IPA (Personal Team)
+
+# 需要配置 Repository Secrets 后手动触发，可在纯云端产出可安装到你自己 iPhone 的 IPA：
+#   IOS_CERT_P12          : 个人开发者证书导出的 .p12 文件 base64
+#   IOS_CERT_PASSWORD     : .p12 密码
+#   IOS_MOBILEPROVISION   : 对应 Bundle ID 的 Development .mobileprovision 文件 base64
+#
+# 生成方式（macOS Keychain Access 导出 p12；Apple Developer 页面下载 Development profile）：
+#   base64 -i cert.p12 | tr -d '\n'
+#   base64 -i dev.mobileprovision | tr -d '\n'
+
+on:
+  workflow_dispatch:
+
+jobs:
+  signed-build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project March7thiOS.xcodeproj \
+            -scheme March7thiOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/March7thiOS.app Payload/
+
+      - name: Import certificate and sign
+        env:
+          P12_BASE64: ${{ secrets.IOS_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          MP_BASE64: ${{ secrets.IOS_MOBILEPROVISION }}
+        run: |
+          set -euo pipefail
+          test -n "$P12_BASE64" && test -n "$MP_BASE64" || { echo "Missing Secrets"; exit 1; }
+
+          KEYCHAIN="$RUNNER_TEMP/ios-sign.keychain-db"
+          security create-keychain -p "temp-pass" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "temp-pass" "$KEYCHAIN"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "temp-pass" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          echo "$MP_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          MP_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/profile.plist")
+          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$RUNNER_TEMP/profile.plist")
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$RUNNER_TEMP/profile.plist" | sed "s/^${TEAM_ID}\.//")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$MP_UUID.mobileprovision"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" Payload/March7thiOS.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :Entitlements" "$RUNNER_TEMP/profile.plist" -x > "$RUNNER_TEMP/entitlements.plist"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "iPhone Developer" | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+          test -n "$IDENTITY" || { echo "No iPhone Developer identity found"; exit 1; }
+          codesign --force --deep --sign "$IDENTITY" --entitlements "$RUNNER_TEMP/entitlements.plist" Payload/March7thiOS.app
+          codesign --verify --deep --strict Payload/March7thiOS.app
+
+          zip -qry march7th-ios-signed.ipa Payload
+          ls -lh march7th-ios-signed.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: march7th-ios-signed
+          path: march7th-ios-signed.ipa
+          retention-days: 30

@@ -1,0 +1,47 @@
+name: iOS Cloud Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: xcodebuild on macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: List schemes
+        run: xcodebuild -project March7thiOS.xcodeproj -list
+
+      - name: Build (unsigned verification)
+        run: |
+          xcodebuild -project March7thiOS.xcodeproj \
+            -scheme March7thiOS \
+            -configuration Debug \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Debug-iphoneos/March7thiOS.app Payload/
+          zip -qry march7th-ios-unsigned.ipa Payload
+          ls -lh march7th-ios-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: march7th-ios-unsigned
+          path: march7th-ios-unsigned.ipa
+          retention-days: 30

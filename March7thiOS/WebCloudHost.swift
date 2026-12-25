@@ -80,9 +80,13 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func clearLoginData() async {
-        let dataTypes = Set(WKWebsiteDataStore.default().dataTypes)
-        await WKWebsiteDataStore.default().removeData(ofTypes: dataTypes,
-                                                      modifiedSince: .distantPast)
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            WKWebsiteDataStore.default().removeData(ofTypes: types,
+                                                    modifiedSince: .distantPast) {
+                cont.resume()
+            }
+        }
         log("已清空登录 Cookie 与站点数据", "WARN")
     }
 
@@ -278,7 +282,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// 退出云游戏，避免继续消耗云游戏时长。
     func exitCloudGame() async {
         do {
-            await ensureBridge(timeoutMs: 3000)
+            try await ensureBridge(timeoutMs: 3000)
             _ = try await releaseAll()
             _ = try await stopGame()
             log("已请求退出云游戏")
@@ -345,7 +349,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
                  runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping () -> Void) {
-        presentSimpleAlert(title: "提示", message: message, completion: completionHandler)
+        presentSimpleAlert(title: "提示", message: message) { _ in completionHandler() }
     }
 
     func webView(_ webView: WKWebView,

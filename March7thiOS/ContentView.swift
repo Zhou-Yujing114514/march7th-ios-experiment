@@ -54,7 +54,7 @@ struct ContentView: View {
     @StateObject private var state = AppState()
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(spacing: 0) {
                 // 模式切换
                 Picker("视口模式", selection: Binding(
@@ -175,7 +175,7 @@ struct ContentView: View {
                         .padding(.vertical, 6)
                     }
                     .frame(height: 160)
-                    .onChange(of: state.logs.count) { _, _ in
+                    .onChange(of: state.logs.count) { _ in
                         if let last = state.logs.last {
                             withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                         }

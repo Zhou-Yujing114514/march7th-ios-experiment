@@ -235,6 +235,21 @@ final class TaskPersistentStore {
     }
 }
 
+// MARK: - Challenge teams
+
+/// One slot of an official challenge team. The key is a character identifier
+/// from character_names.json; the technique count is what the core expects,
+/// where -1 means "cast the technique last, then attack normally".
+struct TeamMember: Equatable, Hashable {
+    var key: String
+    var technique: Int
+
+    /// The official contract accepts -1…10; anything outside that is rejected
+    /// by the run validator, so editors clamp to this range.
+    static let techniqueRange = -1...10
+    static let maximumCount = 4
+}
+
 // Official contracts are injected into every save; no global mutable contract is used.
 // MARK: - Single-writer task coordinator
 
@@ -254,6 +269,8 @@ final class TaskCoordinator: ObservableObject {
 
     let contract: CoreContractBundle
     let runtime: OfficialTaskRuntime
+    /// Roster read from the pinned core, used by the challenge team editors.
+    let characterCatalog: CharacterCatalog
     private let store: TaskPersistentStore
     private let onLog: (String, String) -> Void
     private var backgroundedAt: Date?
@@ -270,6 +287,7 @@ final class TaskCoordinator: ObservableObject {
         self.contract = contract
         self.runtime = runtime
         self.onLog = onLog
+        self.characterCatalog = CharacterCatalog.load()
         let loaded = store.load(contract: contract.settings)
         self.configuration = loaded.configuration
         self.selectedTask = loaded.selected
@@ -440,6 +458,79 @@ final class TaskCoordinator: ObservableObject {
             self.configuration[key] = .array(values.map(JSONValue.string))
             self.persistSettings()
         })
+    }
+
+    // MARK: Challenge teams
+
+    /// Current members of one official team, in the order they enter battle.
+    func team(_ key: String) -> [TeamMember] {
+        (configuration[key]?.arrayValue ?? []).compactMap { entry in
+            guard let fields = entry.arrayValue, fields.count == 2,
+                  let name = fields[0].stringValue, let technique = fields[1].intValue else { return nil }
+            return TeamMember(key: name, technique: technique)
+        }
+    }
+
+    /// Rewrite one team. The official validator rejects an empty team, a
+    /// duplicate character and a technique outside -1…10, so the guard runs here
+    /// rather than letting an invalid edit travel all the way to the run.
+    func setTeam(_ key: String, _ members: [TeamMember]) {
+        guard isKnownSetting(key), configuration[key]?.arrayValue != nil else {
+            rejectUnknownSetting(key)
+            return
+        }
+        let clamped = members.prefix(TeamMember.maximumCount).map {
+            TeamMember(key: $0.key, technique: min(max($0.technique, TeamMember.techniqueRange.lowerBound),
+                                                    TeamMember.techniqueRange.upperBound))
+        }
+        guard (1...TeamMember.maximumCount).contains(clamped.count),
+              clamped.allSatisfy({ !$0.key.isEmpty }),
+              Set(clamped.map(\.key)).count == clamped.count else { return }
+        configuration[key] = .array(clamped.map { .array([.string($0.key), .int($0.technique)]) })
+        persistSettings()
+    }
+
+    /// The nine divergent-universe stations in the order the core documents
+    /// them. A fixed order keeps the steppers from jumping around as priorities
+    /// change; the values themselves still come from the settings object.
+    static let divergentStations = ["战斗", "精英", "事件", "奖励", "异常", "铸造", "空白", "商店", "财富"]
+
+    /// Ordered station list of the divergent universe. The official setting is
+    /// an object of station name to priority, which keeps the nine names in one
+    /// place instead of a parallel array that could drift out of order.
+    func stationPriority(_ key: String) -> [(station: String, priority: Int)] {
+        let values = configuration[key]?.objectValue ?? [:]
+        return Self.divergentStations.compactMap { name in
+            guard let priority = values[name]?.intValue else { return nil }
+            return (name, priority)
+        }
+    }
+
+    func setStationPriority(_ key: String, station: String, priority: Int) {
+        guard isKnownSetting(key), var values = configuration[key]?.objectValue,
+              values[station]?.intValue != nil else {
+            rejectUnknownSetting(key)
+            return
+        }
+        values[station] = .int(min(max(priority, 1), values.count))
+        configuration[key] = .object(values)
+        persistSettings()
+    }
+
+    /// Multi-select over a fixed name list, stored as a JSON array of strings.
+    func containsName(_ key: String, _ name: String) -> Bool {
+        (configuration[key]?.arrayValue ?? []).contains { $0.stringValue == name }
+    }
+
+    func toggleName(_ key: String, _ name: String) {
+        guard isKnownSetting(key), let existing = configuration[key]?.arrayValue else {
+            rejectUnknownSetting(key)
+            return
+        }
+        var names = existing.compactMap(\.stringValue)
+        if let index = names.firstIndex(of: name) { names.remove(at: index) } else { names.append(name) }
+        configuration[key] = .array(names.map(JSONValue.string))
+        persistSettings()
     }
 
     private func isKnownSetting(_ key: String) -> Bool {

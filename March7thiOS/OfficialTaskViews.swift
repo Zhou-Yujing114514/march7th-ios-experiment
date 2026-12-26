@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OfficialTaskConfigView: View {
     @ObservedObject var coordinator: TaskCoordinator
+    @State private var editingTeam: TeamSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -35,6 +36,9 @@ struct OfficialTaskConfigView: View {
         .background(M7Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .disabled(coordinator.isBusy)
+        .sheet(item: $editingTeam) { selection in
+            TeamEditorView(coordinator: coordinator, teamKey: selection.id, title: selection.title)
+        }
     }
 
     @ViewBuilder
@@ -54,6 +58,7 @@ struct OfficialTaskConfigView: View {
             toggle("领取委托", key: "reward_dispatch_enable")
             toggle("领取邮件", key: "reward_mail_enable")
             toggle("领取支援奖励", key: "reward_assist_enable")
+            teamButton(key: "daily_memory_one_team", title: "拟造花萼队伍")
         case .power:
             powerSettings
         case .redeem:
@@ -75,6 +80,11 @@ struct OfficialTaskConfigView: View {
             picker("阵容策略", key: "currencywars_strategy", options: [("默认", "default"), ("大黑塔高频", "s2_anaxa_high"), ("大黑塔 A820", "s2_anaxa_a820")])
             picker("投资优先级", key: "currencywars_investment_priority", options: [("策略优先", "strategy"), ("图鉴优先", "catalog")])
             stepper("单局限时（0 为不限）", key: "currencywars_time_limit", range: 0...1440, unit: "分钟")
+            Text("记忆开拓者名称").font(.caption).foregroundStyle(M7Theme.onSurfaceVariant)
+            TextField("留空则使用默认名称",
+                      text: coordinator.stringBinding(for: "currencywars_remembrance_trailblazer_name"))
+                .textFieldStyle(.roundedBorder)
+                .autocapitalization(.none)
         case .divergent, .divergentLoop:
             toggle("启用差分宇宙", key: "weekly_divergent_enable")
             toggle("领取周期积分/奖励", key: "weekly_divergent_bonus_enable")
@@ -85,6 +95,35 @@ struct OfficialTaskConfigView: View {
             picker("培养目标识别", key: "build_target_scheme", options: [("副本", "instance"), ("掉落", "drop")])
             stepper("挑战难度", key: "weekly_divergent_level", range: 1...6)
             stepper("每周饰品次数", key: "build_target_ornament_weekly_count", range: 0...7)
+            toggle("只剩侵蚀隧洞和饰品提取时改刷指定副本",
+                   key: "build_target_use_user_instance_when_only_erosion_and_ornament")
+            DisclosureGroup("站点优先级") {
+                VStack(spacing: 6) {
+                    ForEach(coordinator.stationPriority("divergent_station_priority"), id: \.station) { item in
+                        Stepper("\(item.station)：\(item.priority)", value: Binding(
+                            get: { item.priority },
+                            set: { coordinator.setStationPriority("divergent_station_priority",
+                                                                  station: item.station, priority: $0) }
+                        ), in: 1...TaskCoordinator.divergentStations.count)
+                    }
+                    Text("数字越小越优先；1 表示最先去。")
+                        .font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant)
+                }
+                .padding(.top, 8)
+            }
+            .tint(M7Theme.primary)
+            DisclosureGroup("禁用站点") {
+                VStack(spacing: 6) {
+                    ForEach(TaskCoordinator.divergentStations, id: \.self) { name in
+                        Toggle(name, isOn: Binding(
+                            get: { coordinator.containsName("divergent_station_disabled", name) },
+                            set: { _ in coordinator.toggleName("divergent_station_disabled", name) }
+                        )).tint(M7Theme.primary)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .tint(M7Theme.primary)
         case .forgottenHall, .pureFiction, .apocalyptic:
             challengeSettings
         case .unknowable:
@@ -140,9 +179,36 @@ struct OfficialTaskConfigView: View {
                     value: coordinator.intArrayBinding(for: "\(prefix)_level", index: 0, range: 1...maxLevel))
             Stepper("结束层：\(coordinator.configuration["\(prefix)_level"]?.arrayValue?.last?.intValue ?? maxLevel)",
                     value: coordinator.intArrayBinding(for: "\(prefix)_level", index: 1, range: 1...maxLevel))
+            ForEach(1...3, id: \.self) { index in
+                teamButton(key: "\(prefix)_team\(index)", title: "第 \(index) 队")
+            }
             Text("三队角色、站位与秘技次数使用同一官方设置契约；启动前会再次校验")
                 .font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant)
         }
+    }
+
+    /// One row that opens the team editor and previews the current line-up, so a
+    /// team never has to be opened just to see who is in it.
+    private func teamButton(key: String, title: String) -> some View {
+        let members = coordinator.team(key)
+        return Button {
+            editingTeam = TeamSelection(id: key, title: "\(coordinator.selectedTask.title) · \(title)")
+        } label: {
+            HStack {
+                Text(title).font(.subheadline).foregroundStyle(.primary)
+                Spacer()
+                Text(members.isEmpty
+                     ? "未设置"
+                     : members.map { coordinator.characterCatalog.displayName($0.key) }.joined(separator: "、"))
+                    .font(.caption2)
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func toggle(_ title: String, key: String) -> some View {
@@ -161,4 +227,11 @@ struct OfficialTaskConfigView: View {
             }
         }
     }
+}
+
+/// Identifies which team a sheet is editing. The id is the settings key so two
+/// rows that point at the same team can never open two different editors.
+private struct TeamSelection: Identifiable {
+    let id: String
+    let title: String
 }

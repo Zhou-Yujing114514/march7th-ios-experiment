@@ -1,6 +1,10 @@
 name: iOS Python dependency resolution
 
 on:
+  push:
+    paths:
+      - ".github/workflows/ios-runtime.yml"
+      - "AutomationCore/scripts/resolve_ios_wheels.sh"
   workflow_dispatch:
 
 concurrency:

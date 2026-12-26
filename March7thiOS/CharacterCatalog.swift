@@ -30,7 +30,7 @@ struct CharacterCatalog {
         // in the order a Chinese-speaking user expects rather than by code point.
         let collator = Locale(identifier: "zh_Hans_CN")
         let ordered = characters.sorted {
-            $0.name.compare($1.name, locale: collator, options: [.caseInsensitive]) == .orderedAscending
+            $0.name.compare($1.name, options: [.caseInsensitive], locale: collator) == .orderedAscending
         }
         self.characters = ordered
         self.byID = Dictionary(uniqueKeysWithValues: ordered.map { ($0.id, $0) })

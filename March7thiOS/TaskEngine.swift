@@ -26,6 +26,7 @@ final class TaskEngine: ObservableObject {
         self.rewards = RewardTasks(host: host)
         self.rewards.onLog = { [weak self] msg in self?.onLog?("INFO", msg) }
         self.rewards.nav.onLog = { [weak self] msg in self?.onLog?("INFO", msg) }
+        TemplateStore.onDiagnostic = { [weak self] msg in self?.onLog?("WARN", msg) }
     }
 
     private func log(_ message: String, _ level: String = "INFO") {

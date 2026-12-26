@@ -4,21 +4,66 @@ import UIKit
 /// 从 m7a assets/images 迁移的模板资源加载器（保留原相对路径，避免同名冲突）。
 enum TemplateStore {
     private static let cache = NSCache<NSString, UIImage>()
+    private static var didDiagnose = false
+    static var onDiagnostic: ((String) -> Void)?
 
     static func image(_ relative: String) -> UIImage? {
         let clean = relative.hasPrefix("./assets/images/")
             ? String(relative.dropFirst("./assets/images/".count)) : relative
         if let cached = cache.object(forKey: clean as NSString) { return cached }
+
         let dir = (clean as NSString).deletingLastPathComponent
         let name = (clean as NSString).deletingPathExtension
         let ext = (clean as NSString).pathExtension
         let sub = dir.isEmpty ? "Templates" : "Templates/\(dir)"
-        guard let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: sub),
-              let image = UIImage(contentsOfFile: url.path) else {
-            return nil
+        let suffix = "Templates/\(clean)"
+
+        var candidates: [String] = []
+        // 1) 直接按 Bundle 内真实相对路径拼接（folder reference 保留目录结构）
+        if let root = Bundle.main.resourceURL {
+            candidates.append(root.appendingPathComponent(suffix).path)
         }
-        cache.setObject(image, forKey: clean as NSString)
-        return image
+        candidates.append(Bundle.main.bundleURL.appendingPathComponent(suffix).path)
+        // 2) Foundation 资源索引查找（单层目录有效）
+        if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: sub) {
+            candidates.append(url.path)
+        }
+        // 3) 扁平兜底：重签名或某些打包方式可能把资源平铺到根目录
+        candidates.append(Bundle.main.bundleURL.appendingPathComponent("\(name).\(ext)").path)
+
+        for path in candidates where FileManager.default.fileExists(atPath: path) {
+            if let image = UIImage(contentsOfFile: path) {
+                cache.setObject(image, forKey: clean as NSString)
+                return image
+            }
+        }
+
+        // 4) 递归兜底：按相对路径后缀在 Bundle 内找一次，并缓存目录树
+        if let found = findBySuffix(suffix) {
+            if let image = UIImage(contentsOfFile: found) {
+                cache.setObject(image, forKey: clean as NSString)
+                return image
+            }
+        }
+
+        if !didDiagnose {
+            didDiagnose = true
+            let root = Bundle.main.resourceURL?.appendingPathComponent("Templates").path ?? "nil"
+            let count = (try? FileManager.default.subpathsOfDirectory(atPath: root))?.count ?? 0
+            onDiagnostic?("模板目录：\(root)（\(count) 个文件），加载 \(clean) 失败")
+        }
+        return nil
+    }
+
+    private static var bundledTemplatePaths: [String]?
+    private static func findBySuffix(_ suffix: String) -> String? {
+        if bundledTemplatePaths == nil {
+            let root = Bundle.main.bundleURL.path
+            bundledTemplatePaths = try? FileManager.default.subpathsOfDirectory(atPath: root)
+        }
+        guard let paths = bundledTemplatePaths else { return nil }
+        return paths.first { $0.hasSuffix("/\(suffix)") || $0 == suffix }
+            .map { Bundle.main.bundleURL.appendingPathComponent($0).path }
     }
 }
 

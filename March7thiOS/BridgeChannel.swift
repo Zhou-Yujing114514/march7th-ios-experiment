@@ -6,7 +6,7 @@ import WebKit
 /// 对应 m7a Android 的 FrameChannelCoordinator（只保留 iOS 可用的 JSON / dataUrl 通道）。
 final class M7FrameChannel: NSObject, WKScriptMessageHandler, @unchecked Sendable {
     private let lock = NSLock()
-    private var pending: [Int64: CheckedContinuation<CloudFrame, Error>] = [:]
+    private var pending: [Int64: CheckedContinuation<RawCloudFrame, Error>] = [:]
     private var nextReqId: Int64 = 1
 
     var onEvent: ((String) -> Void)?
@@ -31,18 +31,21 @@ final class M7FrameChannel: NSObject, WKScriptMessageHandler, @unchecked Sendabl
         guard let dataUrl = dict["dataUrl"] as? String,
               let comma = dataUrl.firstIndex(of: ","),
               let data = Data(base64Encoded: String(dataUrl[dataUrl.index(after: comma)...])),
-              let image = UIImage(data: data) else {
-            continuation.resume(throwing: CloudError.invalidResponse("无效的图片 dataUrl（请确认使用 jpeg 通道）"))
+              !data.isEmpty else {
+            continuation.resume(throwing: CloudError.invalidResponse("无效的 JPEG dataUrl"))
             return
         }
 
-        let frame = CloudFrame(
-            image: image,
-            width: (dict["width"] as? NSNumber)?.intValue ?? Int(image.size.width),
-            height: (dict["height"] as? NSNumber)?.intValue ?? Int(image.size.height),
-            sourceWidth: (dict["sourceWidth"] as? NSNumber)?.intValue ?? Int(image.size.width),
-            sourceHeight: (dict["sourceHeight"] as? NSNumber)?.intValue ?? Int(image.size.height),
-            frameSeq: (dict["frameSeq"] as? NSNumber)?.int64Value ?? 0
+        let width = (dict["width"] as? NSNumber)?.intValue ?? 0
+        let height = (dict["height"] as? NSNumber)?.intValue ?? 0
+        let frame = RawCloudFrame(
+            jpegData: data,
+            width: width,
+            height: height,
+            sourceWidth: (dict["sourceWidth"] as? NSNumber)?.intValue ?? width,
+            sourceHeight: (dict["sourceHeight"] as? NSNumber)?.intValue ?? height,
+            frameSeq: (dict["frameSeq"] as? NSNumber)?.int64Value ?? 0,
+            elapsedMs: (dict["elapsedMs"] as? NSNumber)?.intValue ?? 0
         )
         continuation.resume(returning: frame)
     }
@@ -55,7 +58,7 @@ final class M7FrameChannel: NSObject, WKScriptMessageHandler, @unchecked Sendabl
         }
     }
 
-    func register(_ continuation: CheckedContinuation<CloudFrame, Error>, for reqId: Int64) {
+    func register(_ continuation: CheckedContinuation<RawCloudFrame, Error>, for reqId: Int64) {
         lock.withLock { pending[reqId] = continuation }
     }
 
@@ -65,7 +68,7 @@ final class M7FrameChannel: NSObject, WKScriptMessageHandler, @unchecked Sendabl
     }
 
     func failPending(_ error: Error) {
-        let items = lock.withLock { () -> [CheckedContinuation<CloudFrame, Error>] in
+        let items = lock.withLock { () -> [CheckedContinuation<RawCloudFrame, Error>] in
             let all = Array(pending.values)
             pending.removeAll()
             return all

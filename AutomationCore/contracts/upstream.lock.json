@@ -1,0 +1,12 @@
+{
+  "bridge": {
+    "path": "Android/app/src/main/assets/webcloud/bridge.js",
+    "sha256": "7153a1acd1535f42f66d168bd8452f672f34232d7ffdcc7cff477cb685a31bc3"
+  },
+  "entry": "Android/app/src/main/python/android_task.py",
+  "python": "3.14",
+  "repository": "https://github.com/moesnow/March7thAssistant.git",
+  "revision": "bd4b3267625167b6f130785cdf5d028c3f0830e3",
+  "settingsSha256": "305f3c7d65e4dee82cff831e13ffe4e1c35a0fdb6899a908eed117281393694a",
+  "version": "v2026.12.25"
+}

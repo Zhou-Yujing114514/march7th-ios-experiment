@@ -91,6 +91,17 @@ struct CloudFrame {
     let frameSeq: Int64
 }
 
+/// 自动化专用原始 JPEG 帧，避免为了识别先构造 UIImage。
+struct RawCloudFrame {
+    let jpegData: Data
+    let width: Int
+    let height: Int
+    let sourceWidth: Int
+    let sourceHeight: Int
+    let frameSeq: Int64
+    let elapsedMs: Int
+}
+
 /// 可编排的任务步骤：与 m7a 的「流程编排」思路对应。
 enum TaskStep: Codable, Identifiable {
     case runTask(String)

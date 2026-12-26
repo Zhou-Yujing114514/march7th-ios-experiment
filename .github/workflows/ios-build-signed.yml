@@ -14,10 +14,12 @@ on:
 
 jobs:
   signed-build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Build unsigned app
         run: |
@@ -61,9 +63,14 @@ jobs:
 
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" Payload/March7thiOS.app/Info.plist
           /usr/libexec/PlistBuddy -c "Print :Entitlements" "$RUNNER_TEMP/profile.plist" -x > "$RUNNER_TEMP/entitlements.plist"
-          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "iPhone Developer" | head -1 | sed -E 's/.*"([^"]+)"/\1/')
-          test -n "$IDENTITY" || { echo "No iPhone Developer identity found"; exit 1; }
-          codesign --force --deep --sign "$IDENTITY" --entitlements "$RUNNER_TEMP/entitlements.plist" Payload/March7thiOS.app
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E "iPhone Developer|Apple Development" | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+          test -n "$IDENTITY" || { echo "No Apple iOS development identity found"; exit 1; }
+          if [ -d Payload/March7thiOS.app/Frameworks ]; then
+            find Payload/March7thiOS.app/Frameworks -maxdepth 1 -name '*.framework' -print0 | while IFS= read -r -d '' FRAMEWORK; do
+              codesign --force --sign "$IDENTITY" "$FRAMEWORK"
+            done
+          fi
+          codesign --force --sign "$IDENTITY" --entitlements "$RUNNER_TEMP/entitlements.plist" Payload/March7thiOS.app
           codesign --verify --deep --strict Payload/March7thiOS.app
 
           zip -qry march7th-ios-signed.ipa Payload

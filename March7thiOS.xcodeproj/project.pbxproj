@@ -27,6 +27,12 @@
 		C10000000000000000000015 /* chibi_lost.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* chibi_lost.png */; };
 		C10000000000000000000016 /* overview_ok.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* overview_ok.png */; };
 		C10000000000000000000017 /* evernight_logo.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* evernight_logo.png */; };
+		C20000000000000000000001 /* CoreModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* CoreModels.swift */; };
+		C20000000000000000000002 /* OfficialTaskRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* OfficialTaskRuntime.swift */; };
+		C20000000000000000000003 /* MobileWebCloudHostAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003 /* MobileWebCloudHostAdapter.swift */; };
+		C20000000000000000000004 /* settings-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* settings-v1.json */; };
+		C20000000000000000000005 /* tasks-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* tasks-v1.json */; };
+		C20000000000000000000006 /* OfficialTaskViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000006 /* OfficialTaskViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +58,12 @@
 		B10000000000000000000015 /* chibi_lost.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_lost.png; sourceTree = "<group>"; };
 		B10000000000000000000016 /* overview_ok.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = overview_ok.png; sourceTree = "<group>"; };
 		B10000000000000000000017 /* evernight_logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = evernight_logo.png; sourceTree = "<group>"; };
+		B20000000000000000000001 /* CoreModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreModels.swift; sourceTree = "<group>"; };
+		B20000000000000000000002 /* OfficialTaskRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialTaskRuntime.swift; sourceTree = "<group>"; };
+		B20000000000000000000003 /* MobileWebCloudHostAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileWebCloudHostAdapter.swift; sourceTree = "<group>"; };
+		B20000000000000000000004 /* settings-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../AutomationCore/contracts/settings-v1.json"; sourceTree = "<group>"; };
+		B20000000000000000000005 /* tasks-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../AutomationCore/contracts/tasks-v1.json"; sourceTree = "<group>"; };
+		B20000000000000000000006 /* OfficialTaskViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialTaskViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,6 +97,12 @@
 				B10000000000000000000007 /* TaskEngine.swift */,
 				B1000000000000000000000B /* ScreenNavigator.swift */,
 				B1000000000000000000000C /* RewardTasks.swift */,
+				B20000000000000000000001 /* CoreModels.swift */,
+				B20000000000000000000002 /* OfficialTaskRuntime.swift */,
+				B20000000000000000000003 /* MobileWebCloudHostAdapter.swift */,
+				B20000000000000000000004 /* settings-v1.json */,
+				B20000000000000000000005 /* tasks-v1.json */,
+				B20000000000000000000006 /* OfficialTaskViews.swift */,
 				A10000000000000000000005 /* Resources */,
 				B1000000000000000000000A /* Info.plist */,
 			);
@@ -187,6 +205,8 @@
 				C10000000000000000000015 /* chibi_lost.png in Resources */,
 				C10000000000000000000016 /* overview_ok.png in Resources */,
 				C10000000000000000000017 /* evernight_logo.png in Resources */,
+				C20000000000000000000004 /* settings-v1.json in Resources */,
+				C20000000000000000000005 /* tasks-v1.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -201,6 +221,10 @@
 				C10000000000000000000002 /* ContentView.swift in Sources */,
 				C10000000000000000000003 /* Models.swift in Sources */,
 				C10000000000000000000004 /* BridgeChannel.swift in Sources */,
+				C20000000000000000000001 /* CoreModels.swift in Sources */,
+				C20000000000000000000002 /* OfficialTaskRuntime.swift in Sources */,
+				C20000000000000000000003 /* MobileWebCloudHostAdapter.swift in Sources */,
+				C20000000000000000000006 /* OfficialTaskViews.swift in Sources */,
 				C10000000000000000000005 /* WebCloudHost.swift in Sources */,
 				C10000000000000000000006 /* VisionHelper.swift in Sources */,
 				C10000000000000000000007 /* TaskEngine.swift in Sources */,

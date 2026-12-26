@@ -1,0 +1,445 @@
+{
+  "defaults": {
+    "activity_dailycheckin_enable": true,
+    "activity_enable": true,
+    "activity_gardenofplenty_enable": false,
+    "activity_gardenofplenty_instance_type": "拟造花萼（金）",
+    "activity_planarfissure_enable": false,
+    "activity_realmofthestrange_enable": false,
+    "adb_game_client": "cn",
+    "already_used_codes": [],
+    "apocalyptic_enable": false,
+    "apocalyptic_level": [
+      3,
+      4
+    ],
+    "apocalyptic_stellar_enable": false,
+    "apocalyptic_team1": [
+      [
+        "Asta",
+        -1
+      ],
+      [
+        "JingYuan",
+        1
+      ],
+      [
+        "Tingyun",
+        2
+      ],
+      [
+        "Huohuo",
+        1
+      ]
+    ],
+    "apocalyptic_team2": [
+      [
+        "FuXuan",
+        1
+      ],
+      [
+        "Bronya",
+        1
+      ],
+      [
+        "Pela",
+        -1
+      ],
+      [
+        "Qingque",
+        1
+      ]
+    ],
+    "apocalyptic_team3": [
+      [
+        "DanHeng",
+        -1
+      ]
+    ],
+    "asset_ember_regular_pass_enable": false,
+    "asset_ember_special_pass_enable": false,
+    "asset_ember_tracks_of_destiny_enable": false,
+    "asset_manager_enable": false,
+    "asset_self_molding_resin_enable": false,
+    "auto_battle_detect_enable": true,
+    "borrow_character_enable": false,
+    "borrow_enable": false,
+    "borrow_friends": [
+      [
+        "March7th",
+        "赵相机"
+      ],
+      [
+        "Qingque",
+        "用牌玩命"
+      ],
+      [
+        "FuXuan",
+        "无情的卜算机器"
+      ],
+      [
+        "None",
+        ""
+      ],
+      [
+        "None",
+        ""
+      ],
+      [
+        "None",
+        ""
+      ]
+    ],
+    "borrow_scroll_times": 10,
+    "break_down_level_four_relicset": false,
+    "build_target_enable": false,
+    "build_target_ornament_weekly_count": 1,
+    "build_target_scheme": "instance",
+    "build_target_use_user_instance_when_only_erosion_and_ornament": false,
+    "cloud_game_compatible_mode": true,
+    "cloud_game_max_queue_time": 0,
+    "cloud_game_use_mobile_data": false,
+    "cloud_game_use_paid_time": false,
+    "currencywars_bonus_enable": false,
+    "currencywars_enable": false,
+    "currencywars_fast_mode": false,
+    "currencywars_inmatch_guide": false,
+    "currencywars_investment_priority": "strategy",
+    "currencywars_rank_difficulty": "lowest",
+    "currencywars_remembrance_trailblazer_name": "",
+    "currencywars_strategy": "default",
+    "currencywars_time_limit": 240,
+    "currencywars_type": "overclock",
+    "currencywars_unfinished_match": "restart",
+    "daily_enable": true,
+    "daily_material_enable": true,
+    "daily_memory_one_enable": false,
+    "daily_memory_one_team": [
+      [
+        "DanHeng",
+        -1
+      ],
+      [
+        "Natasha",
+        0
+      ],
+      [
+        "March7th",
+        0
+      ],
+      [
+        "Asta",
+        0
+      ]
+    ],
+    "divergent_auto_save_enable": true,
+    "divergent_station_disabled": [],
+    "divergent_station_priority": {
+      "事件": 2,
+      "商店": 3,
+      "奖励": 2,
+      "异常": 2,
+      "战斗": 1,
+      "空白": 3,
+      "精英": 1,
+      "财富": 3,
+      "铸造": 2
+    },
+    "divergent_station_priority_enable": false,
+    "echo_of_war_enable": false,
+    "echo_of_war_start_day_of_week": 1,
+    "forgottenhall_enable": false,
+    "forgottenhall_level": [
+      10,
+      12
+    ],
+    "forgottenhall_stellar_enable": false,
+    "forgottenhall_team1": [
+      [
+        "Asta",
+        -1
+      ],
+      [
+        "JingYuan",
+        1
+      ],
+      [
+        "Tingyun",
+        2
+      ],
+      [
+        "Huohuo",
+        1
+      ]
+    ],
+    "forgottenhall_team2": [
+      [
+        "FuXuan",
+        1
+      ],
+      [
+        "Bronya",
+        1
+      ],
+      [
+        "Pela",
+        -1
+      ],
+      [
+        "Qingque",
+        1
+      ]
+    ],
+    "forgottenhall_team3": [
+      [
+        "DanHeng",
+        -1
+      ]
+    ],
+    "instance_names": {
+      "侵蚀隧洞": "睿治之径",
+      "凝滞虚影": "无",
+      "历战余响": "毁灭的开端",
+      "拟造花萼（赤）": "收容舱段",
+      "拟造花萼（金）": "回忆之蕾",
+      "饰品提取": "永恒笑剧"
+    },
+    "instance_names_challenge_count": {
+      "侵蚀隧洞": 6,
+      "凝滞虚影": 8,
+      "历战余响": 3,
+      "拟造花萼（赤）": 24,
+      "拟造花萼（金）": 24,
+      "饰品提取": 6
+    },
+    "instance_team_enable": false,
+    "instance_team_number": "6",
+    "instance_teams": [],
+    "instance_type": "拟造花萼（金）",
+    "power_enable": true,
+    "power_plan": [],
+    "power_plan_continue": true,
+    "power_plan_keep": false,
+    "prefer_fuel_tickets": false,
+    "purefiction_enable": false,
+    "purefiction_level": [
+      3,
+      4
+    ],
+    "purefiction_stellar_enable": false,
+    "purefiction_team1": [
+      [
+        "Asta",
+        -1
+      ],
+      [
+        "JingYuan",
+        1
+      ],
+      [
+        "Tingyun",
+        2
+      ],
+      [
+        "Huohuo",
+        1
+      ]
+    ],
+    "purefiction_team2": [
+      [
+        "FuXuan",
+        1
+      ],
+      [
+        "Bronya",
+        1
+      ],
+      [
+        "Pela",
+        -1
+      ],
+      [
+        "Qingque",
+        1
+      ]
+    ],
+    "purefiction_team3": [
+      [
+        "DanHeng",
+        -1
+      ]
+    ],
+    "redemption_code": [],
+    "relic_bag_cleanup_enable": false,
+    "reward_achievement_enable": false,
+    "reward_assist_enable": true,
+    "reward_dispatch_enable": true,
+    "reward_enable": true,
+    "reward_mail_enable": true,
+    "reward_message_enable": false,
+    "reward_quest_enable": true,
+    "reward_redemption_code_enable": true,
+    "reward_srpass_enable": true,
+    "tp_before_instance": false,
+    "unknowable_count": 1,
+    "unknowable_difficulty": 0,
+    "unknowable_fourth_plane": false,
+    "unknowable_max_restarts": 3,
+    "unknowable_mode": "分形档案",
+    "unknowable_retry_defeat": true,
+    "unknowable_rewrite_limit": 20,
+    "unknowable_team_number": 1,
+    "unknowable_tendency": "终结技",
+    "unknowable_time_limit": 240,
+    "unknowable_workbench": true,
+    "use_fuel": false,
+    "use_reserved_trailblaze_power": false,
+    "weekly_divergent_bonus_enable": false,
+    "weekly_divergent_enable": false,
+    "weekly_divergent_level": 5,
+    "weekly_divergent_type": "cycle",
+    "weekly_relic_cleanup_day_of_week": 1,
+    "weekly_relic_smart_discard_enable": false
+  },
+  "fixedSettings": {
+    "activity_journey_highlights_notification_enable": false,
+    "asset_lc3_star_superimpose_enable": false,
+    "cloud_game_login_timeout": 10,
+    "control_backend": "cloud",
+    "dreamland_skip_story": true,
+    "game_optimization_enable": true,
+    "notification_enable": false,
+    "ui_profile": "pc_1080",
+    "unknowable_debug": false,
+    "weekly_divergent_stable_mode": true
+  },
+  "progressKeys": [
+    "power_plan",
+    "last_run_timestamp",
+    "echo_of_war_timestamp",
+    "already_used_codes",
+    "weekly_relic_cleanup_timestamp",
+    "asset_self_molding_resin_timestamp",
+    "asset_ember_special_pass_timestamp",
+    "asset_ember_regular_pass_timestamp",
+    "asset_ember_tracks_of_destiny_timestamp",
+    "currencywars_timestamp",
+    "weekly_divergent_timestamp",
+    "forgottenhall_timestamp",
+    "purefiction_timestamp",
+    "apocalyptic_timestamp"
+  ],
+  "requiredKeys": [
+    "activity_dailycheckin_enable",
+    "activity_enable",
+    "activity_gardenofplenty_enable",
+    "activity_gardenofplenty_instance_type",
+    "activity_planarfissure_enable",
+    "activity_realmofthestrange_enable",
+    "adb_game_client",
+    "already_used_codes",
+    "apocalyptic_enable",
+    "apocalyptic_level",
+    "apocalyptic_stellar_enable",
+    "apocalyptic_team1",
+    "apocalyptic_team2",
+    "apocalyptic_team3",
+    "asset_ember_regular_pass_enable",
+    "asset_ember_special_pass_enable",
+    "asset_ember_tracks_of_destiny_enable",
+    "asset_manager_enable",
+    "asset_self_molding_resin_enable",
+    "auto_battle_detect_enable",
+    "borrow_character_enable",
+    "borrow_enable",
+    "borrow_friends",
+    "borrow_scroll_times",
+    "break_down_level_four_relicset",
+    "build_target_enable",
+    "build_target_ornament_weekly_count",
+    "build_target_scheme",
+    "build_target_use_user_instance_when_only_erosion_and_ornament",
+    "cloud_game_compatible_mode",
+    "cloud_game_max_queue_time",
+    "cloud_game_use_mobile_data",
+    "cloud_game_use_paid_time",
+    "currencywars_bonus_enable",
+    "currencywars_enable",
+    "currencywars_fast_mode",
+    "currencywars_inmatch_guide",
+    "currencywars_investment_priority",
+    "currencywars_rank_difficulty",
+    "currencywars_remembrance_trailblazer_name",
+    "currencywars_strategy",
+    "currencywars_time_limit",
+    "currencywars_type",
+    "currencywars_unfinished_match",
+    "daily_enable",
+    "daily_material_enable",
+    "daily_memory_one_enable",
+    "daily_memory_one_team",
+    "divergent_auto_save_enable",
+    "divergent_station_disabled",
+    "divergent_station_priority",
+    "divergent_station_priority_enable",
+    "echo_of_war_enable",
+    "echo_of_war_start_day_of_week",
+    "forgottenhall_enable",
+    "forgottenhall_level",
+    "forgottenhall_stellar_enable",
+    "forgottenhall_team1",
+    "forgottenhall_team2",
+    "forgottenhall_team3",
+    "instance_names",
+    "instance_names_challenge_count",
+    "instance_team_enable",
+    "instance_team_number",
+    "instance_teams",
+    "instance_type",
+    "power_enable",
+    "power_plan",
+    "power_plan_continue",
+    "power_plan_keep",
+    "prefer_fuel_tickets",
+    "purefiction_enable",
+    "purefiction_level",
+    "purefiction_stellar_enable",
+    "purefiction_team1",
+    "purefiction_team2",
+    "purefiction_team3",
+    "redemption_code",
+    "relic_bag_cleanup_enable",
+    "reward_achievement_enable",
+    "reward_assist_enable",
+    "reward_dispatch_enable",
+    "reward_enable",
+    "reward_mail_enable",
+    "reward_message_enable",
+    "reward_quest_enable",
+    "reward_redemption_code_enable",
+    "reward_srpass_enable",
+    "tp_before_instance",
+    "unknowable_count",
+    "unknowable_difficulty",
+    "unknowable_fourth_plane",
+    "unknowable_max_restarts",
+    "unknowable_mode",
+    "unknowable_retry_defeat",
+    "unknowable_rewrite_limit",
+    "unknowable_team_number",
+    "unknowable_tendency",
+    "unknowable_time_limit",
+    "unknowable_workbench",
+    "use_fuel",
+    "use_reserved_trailblaze_power",
+    "weekly_divergent_bonus_enable",
+    "weekly_divergent_enable",
+    "weekly_divergent_level",
+    "weekly_divergent_type",
+    "weekly_relic_cleanup_day_of_week",
+    "weekly_relic_smart_discard_enable"
+  ],
+  "runMode": "WEBVIEW_CLOUD",
+  "schemaVersion": 1,
+  "upstreamRevision": "bd4b3267625167b6f130785cdf5d028c3f0830e3"
+}

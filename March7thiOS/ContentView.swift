@@ -46,6 +46,19 @@ enum M7Tab: String, CaseIterable {
 final class AppState: ObservableObject {
     let host = WebCloudHost()
     lazy var engine = TaskEngine(host: host)
+    lazy var official: TaskCoordinator = {
+        do {
+            let store = try TaskPersistentStore()
+            let contract = try CoreContractBundle.load()
+            let adapter = MobileWebCloudHostAdapter(host: host)
+            let runtime = EmbeddedPythonRuntime(host: adapter)
+            return TaskCoordinator(store: store, contract: contract, runtime: runtime) { [weak self] level, message in
+                self?.log(level, message)
+            }
+        } catch {
+            fatalError("核心运行环境初始化失败：\(error.localizedDescription)")
+        }
+    }()
 
     @Published var logs: [LogLine] = []
     @Published var bridgeReady = false
@@ -85,19 +98,22 @@ final class AppState: ObservableObject {
     }
 
     var statusTitle: String {
-        if engine.isRunning { return "正在运行中" }
+        if official.isBusy { return official.phase == .paused ? "任务已暂停" : "正在运行中" }
+        if engine.isRunning { return "旧版领奖调试中" }
+        if let error = official.errorMessage { return error }
         if !bridgeReady { return "等待云游戏就绪" }
         return "就绪 · 准备就绪"
     }
 
     var statusDetail: String {
+        if official.isBusy || !official.summary.isEmpty { return official.summary.isEmpty ? official.selectedTask.title : official.summary }
         if engine.isRunning { return engine.currentStep }
         if !bridgeReady { return "登录官服云·星穹铁道后切到电脑模式" }
         return engine.lastProbe == "未探测" ? "bridge.js 已连接，可以开始任务" : engine.lastProbe
     }
 
     var mascot: String {
-        if engine.isRunning { return "chibi_typing" }
+        if official.isBusy || engine.isRunning { return "chibi_typing" }
         if bridgeReady { return "chibi_ok" }
         return "chibi_wave"
     }
@@ -113,6 +129,7 @@ struct CloudWebView: UIViewRepresentable {
 @MainActor
 struct ContentView: View {
     @StateObject private var state = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -143,6 +160,13 @@ struct ContentView: View {
                     primaryAction
                 }
                 tabBar
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .background: state.official.didEnterBackground()
+            case .active: state.official.didEnterForeground()
+            default: break
             }
         }
     }
@@ -257,38 +281,51 @@ struct ContentView: View {
     // MARK: - 当前进度卡
 
     private var stepCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(state.engine.isRunning ? "当前任务" : "最近记录")
+                Text(state.official.isBusy ? "当前任务 · \(state.official.selectedTask.title)" : "最近记录")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(M7Theme.onSurface)
                 Spacer()
-                if state.engine.isRunning {
-                    Button("停止") { state.engine.stop() }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
+                if state.official.phase == .paused {
+                    Button("继续") { state.official.resume() }.font(.caption.weight(.semibold))
+                }
+                if state.official.isBusy {
+                    Button("停止") { state.official.stop() }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.red)
                 }
             }
-            HStack(spacing: 8) {
-                Image(systemName: state.engine.isRunning ? "arrow.triangle.2.circlepath" : "checkmark.seal.fill")
-                    .foregroundStyle(state.engine.isRunning ? M7Theme.primary : M7Theme.success)
-                Text(state.engine.currentStep.isEmpty
-                     ? (state.logs.last?.message ?? "等待开始")
-                     : state.engine.currentStep)
-                    .font(.caption)
-                    .foregroundStyle(M7Theme.onSurfaceVariant)
-                    .lineLimit(2)
+            if let record = state.official.lastRecord {
+                ForEach(record.steps) { step in
+                    HStack(spacing: 8) {
+                        Image(systemName: step.status == .done ? "checkmark.circle.fill" :
+                                step.status == .failed ? "xmark.circle.fill" :
+                                step.status == .running ? "arrow.triangle.2.circlepath" : "circle")
+                            .foregroundStyle(step.status == .failed ? Color.red :
+                                                step.status == .done ? M7Theme.success : M7Theme.primary)
+                        Text(step.name).font(.caption)
+                        Spacer()
+                        Text(step.status.rawValue).font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant)
+                    }
+                }
+                if let summary = record.summary, !summary.isEmpty {
+                    Text(summary).font(.caption).foregroundStyle(M7Theme.onSurfaceVariant)
+                }
+            } else {
+                Text("\(state.official.selectedTask.title) · \(state.official.runtime.availability.detail)")
+                    .font(.caption).foregroundStyle(M7Theme.onSurfaceVariant)
             }
-            if state.engine.isRunning {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(M7Theme.primary)
+            if let error = state.official.errorMessage {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            if state.official.isBusy {
+                ProgressView().progressViewStyle(.linear).tint(M7Theme.primary)
             }
         }
         .padding(14)
         .background(M7Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 18))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        .shadow(color: M7Theme.primary.opacity(0.04), radius: 6, y: 2)
     }
 
     // MARK: - 底部大号渐变主按钮
@@ -296,31 +333,29 @@ struct ContentView: View {
     private var primaryAction: some View {
         VStack(spacing: 0) {
             Button {
-                if state.engine.isRunning {
-                    state.engine.stop()
-                } else {
-                    state.runFlow(id: state.selectedFlowID)
-                }
+                if state.engine.isRunning { state.engine.stop() }
+                else if state.official.phase == .paused { state.official.resume() }
+                else if state.official.isBusy { state.official.stop() }
+                else { state.official.start() }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: state.engine.isRunning ? "stop.circle.fill" : "play.circle.fill")
-                        .font(.title3)
-                    Text(state.engine.isRunning ? "停止" : "开始日常领奖")
+                    Image(systemName: (state.engine.isRunning || state.official.isBusy) && state.official.phase != .paused
+                          ? "stop.circle.fill" : "play.circle.fill").font(.title3)
+                    Text(state.engine.isRunning ? "停止旧版调试" :
+                            state.official.phase == .paused ? "继续任务" :
+                            state.official.isBusy ? "停止" : "开始\(state.official.selectedTask.title)")
                         .font(.headline.weight(.bold))
                 }
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                .frame(maxWidth: .infinity).frame(height: 52)
                 .background(LinearGradient(colors: [M7Theme.primary, M7Theme.primaryEnd],
                                            startPoint: .leading, endPoint: .trailing))
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .shadow(color: M7Theme.primary.opacity(0.28), radius: 8, y: 4)
             }
-            .disabled(!state.bridgeReady && !state.engine.isRunning)
-            .opacity((!state.bridgeReady && !state.engine.isRunning) ? 0.5 : 1)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .disabled(!state.bridgeReady && !state.engine.isRunning && !state.official.isBusy)
+            .opacity((!state.bridgeReady && !state.engine.isRunning && !state.official.isBusy) ? 0.5 : 1)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
         }
         .background(M7Theme.bg)
     }
@@ -355,7 +390,29 @@ struct ContentView: View {
 
     private var tasksView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader("常用任务")
+            sectionHeader("官方云游戏任务 · \(state.official.contract.settings.upstreamRevision.prefix(8))")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(OfficialTask.allCases) { task in
+                    Button { state.official.select(task) } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Image(systemName: task.symbol).font(.title3)
+                                .foregroundStyle(task == state.official.selectedTask ? M7Theme.primary : M7Theme.secondary)
+                            Text(task.title).font(.caption.weight(.semibold))
+                                .foregroundStyle(M7Theme.onSurface)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(12)
+                        .frame(minHeight: 74, alignment: .topLeading)
+                        .background(task == state.official.selectedTask ? M7Theme.surfaceVariant : M7Theme.card)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(task == state.official.selectedTask ? M7Theme.primary : Color.clear, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(state.official.isBusy)
+                }
+            }
+            OfficialTaskConfigView(coordinator: state.official)
+
+            sectionHeader("旧版领奖调试")
             taskCard(icon: "sparkles.rectangle.stack.fill", title: "日常领奖",
                      subtitle: "委托 · 邮件 · 支援 · 勋礼 · 短信 · 成就 · 实训",
                      id: "daily_rewards", accent: M7Theme.primary)

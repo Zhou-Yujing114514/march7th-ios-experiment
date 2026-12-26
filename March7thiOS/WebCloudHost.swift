@@ -12,6 +12,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private(set) var mode: CloudMode = .loginPortrait
     private(set) var bridgeReady = false
+    private(set) var renderAlive = true
     private(set) var bridgeVersion: String?
     private(set) var currentURL = ""
     private(set) var lastError: String?
@@ -74,9 +75,15 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
     func loadGame() { applyMode(.game1080) }
 
     func reload() {
-        bridgeReady = false
-        onBridgeStateChanged?(false)
+        resetSessionState()
         webView.reload()
+    }
+
+    func resetSessionState() {
+        bridgeReady = false
+        renderAlive = true
+        onBridgeStateChanged?(false)
+        channel.failPending(CloudError.bridgeNotReady)
     }
 
     func clearLoginData() async {
@@ -120,6 +127,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
             if ready {
                 if !bridgeReady {
                     bridgeReady = true
+                    renderAlive = true
                     bridgeVersion = (try? await evalJS("window.m7cloud.version")) as? String
                     onBridgeStateChanged?(true)
                     log("bridge.js 已就绪 v\(bridgeVersion ?? "?")")
@@ -134,7 +142,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: - JS 调用基础
 
-    private func evalJS(_ expression: String) async throws -> Any? {
+    func evalJS(_ expression: String) async throws -> Any? {
         try await withCheckedThrowingContinuation { continuation in
             webView.evaluateJavaScript(expression) { result, error in
                 if let error {
@@ -146,7 +154,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    private func callBridge(_ expression: String) async throws -> [String: Any] {
+    func callBridge(_ expression: String) async throws -> [String: Any] {
         guard bridgeReady else { throw CloudError.bridgeNotReady }
         let raw = try await evalJS(expression)
         guard let dict = raw as? [String: Any] else {
@@ -240,17 +248,17 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: - 抓帧（JPEG dataUrl 通道）
 
-    func captureFrame(quality: Int = 88,
-                      cropLeft: Double = 0, cropTop: Double = 0,
-                      cropWidth: Double = 1, cropHeight: Double = 1,
-                      timeoutMs: Int = 6000) async throws -> CloudFrame {
+    func captureRawFrame(quality: Int = 92,
+                         cropLeft: Double = 0, cropTop: Double = 0,
+                         cropWidth: Double = 1, cropHeight: Double = 1,
+                         timeoutMs: Int = 4000) async throws -> RawCloudFrame {
         guard bridgeReady else { throw CloudError.bridgeNotReady }
         let reqId = channel.allocateReqId()
         let frameChannel = channel
         let crop = "[\(cropLeft),\(cropTop),\(cropWidth),\(cropHeight)]"
         let expr = "window.m7cloud.captureFrame(\(reqId), 'jpeg', \(quality), \(crop), false)"
 
-        return try await withThrowingTaskGroup(of: CloudFrame.self) { group in
+        return try await withThrowingTaskGroup(of: RawCloudFrame.self) { group in
             group.addTask {
                 try await withCheckedThrowingContinuation { continuation in
                     frameChannel.register(continuation, for: reqId)
@@ -277,6 +285,23 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
                 throw error
             }
         }
+    }
+
+    func captureFrame(quality: Int = 88,
+                      cropLeft: Double = 0, cropTop: Double = 0,
+                      cropWidth: Double = 1, cropHeight: Double = 1,
+                      timeoutMs: Int = 6000) async throws -> CloudFrame {
+        let raw = try await captureRawFrame(quality: quality, cropLeft: cropLeft, cropTop: cropTop,
+                                            cropWidth: cropWidth, cropHeight: cropHeight, timeoutMs: timeoutMs)
+        guard let image = UIImage(data: raw.jpegData) else {
+            throw CloudError.invalidResponse("抓帧图片无法解码")
+        }
+        return CloudFrame(image: image,
+                          width: raw.width > 0 ? raw.width : Int(image.size.width),
+                          height: raw.height > 0 ? raw.height : Int(image.size.height),
+                          sourceWidth: raw.sourceWidth > 0 ? raw.sourceWidth : Int(image.size.width),
+                          sourceHeight: raw.sourceHeight > 0 ? raw.sourceHeight : Int(image.size.height),
+                          frameSeq: raw.frameSeq)
     }
 
     /// 退出云游戏，避免继续消耗云游戏时长。
@@ -338,6 +363,7 @@ final class WebCloudHost: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         log("WebView 渲染进程被系统回收，正在重建", "WARN")
+        renderAlive = false
         bridgeReady = false
         onBridgeStateChanged?(false)
         channel.failPending(CloudError.invalidResponse("渲染进程已终止"))

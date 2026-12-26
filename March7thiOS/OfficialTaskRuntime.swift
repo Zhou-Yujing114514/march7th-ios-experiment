@@ -1,0 +1,520 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+// MARK: - Runtime boundary
+
+struct OfficialRunRequest {
+    let id: String
+    let task: OfficialTask
+    let settings: Data
+    let language: String
+    let workspace: URL
+}
+
+struct OfficialRunResult {
+    let code: String
+    let summary: String
+}
+
+enum OfficialRuntimeEvent {
+    case log(level: String, message: String)
+    case phase(String)
+    case step(name: String, state: String, detail: String?)
+    case progress([String: JSONValue])
+    case summary(String)
+    case cloudState(stage: String, progress: String?)
+    case ocrStarting
+    case ocrReady(milliseconds: Int)
+}
+
+enum OfficialRuntimeError: LocalizedError {
+    case unavailable(String)
+    case alreadyRunning
+    case invalidResponse(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable(let reason), .invalidResponse(let reason): return reason
+        case .alreadyRunning: return "已有官方任务正在运行"
+        }
+    }
+}
+
+struct RuntimeAvailability {
+    let isAvailable: Bool
+    let detail: String
+    static func unavailable(_ detail: String) -> RuntimeAvailability {
+        RuntimeAvailability(isAvailable: false, detail: detail)
+    }
+}
+
+protocol PythonExecutable: AnyObject {
+    var availability: RuntimeAvailability { get }
+    func run(_ request: OfficialRunRequest,
+             host: MobileWebCloudHostAdapter,
+             onEvent: @escaping (OfficialRuntimeEvent) -> Void) async throws -> OfficialRunResult
+    func requestStop()
+    func requestPause()
+    func requestResume()
+}
+
+protocol OfficialTaskRuntime: AnyObject {
+    var availability: RuntimeAvailability { get }
+    func run(_ request: OfficialRunRequest,
+             onEvent: @escaping (OfficialRuntimeEvent) -> Void) async throws -> OfficialRunResult
+    func requestStop()
+    func requestPause()
+    func requestResume()
+}
+
+final class EmbeddedPythonRuntime: OfficialTaskRuntime {
+    private let executable: PythonExecutable?
+    private let host: MobileWebCloudHostAdapter
+
+    init(host: MobileWebCloudHostAdapter, executable: PythonExecutable? = nil) {
+        self.host = host
+        self.executable = executable
+    }
+
+    var availability: RuntimeAvailability {
+        executable?.availability ?? .unavailable("Python.xcframework 与 iOS 原生桥尚未打包；当前只能使用旧版领奖调试")
+    }
+
+    func run(_ request: OfficialRunRequest,
+             onEvent: @escaping (OfficialRuntimeEvent) -> Void) async throws -> OfficialRunResult {
+        guard let executable else { throw OfficialRuntimeError.unavailable(availability.detail) }
+        return try await executable.run(request, host: host, onEvent: onEvent)
+    }
+    func requestStop() { executable?.requestStop() }
+    func requestPause() { executable?.requestPause() }
+    func requestResume() { executable?.requestResume() }
+}
+
+// MARK: - Durable state
+
+struct StepResult: Codable, Identifiable, Equatable {
+    var id: String { name }
+    var name: String
+    var status: StepStatus
+    var detail: String?
+}
+
+enum StepStatus: String, Codable {
+    case pending = "PENDING"
+    case running = "RUNNING"
+    case done = "DONE"
+    case failed = "FAILED"
+    case stopped = "STOPPED"
+    case disabled = "DISABLED"
+
+    init(pythonName: String) {
+        switch pythonName.uppercased() {
+        case "RUNNING": self = .running
+        case "DONE", "SUCCEEDED": self = .done
+        case "FAILED": self = .failed
+        case "STOPPED": self = .stopped
+        case "DISABLED", "SKIPPED": self = .disabled
+        default: self = .pending
+        }
+    }
+}
+
+struct RunRecord: Codable, Identifiable {
+    let id: String
+    let task: OfficialTask
+    let startedAt: Date
+    var finishedAt: Date?
+    var result: String?
+    var summary: String?
+    var steps: [StepResult]
+    var failure: String?
+    var coreRevision: String
+    var interrupted: Bool
+}
+
+private struct StoredConfiguration: Codable {
+    let schemaVersion: Int
+    let selectedTask: OfficialTask
+    let configuration: TaskConfiguration
+}
+
+final class TaskPersistentStore {
+    private let directory: URL
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+
+    init(directory: URL? = nil) throws {
+        if let directory {
+            self.directory = directory
+        } else {
+            let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                   appropriateFor: nil, create: true)
+            self.directory = base.appendingPathComponent("March7thiOS", isDirectory: true)
+        }
+        try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
+        encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+    }
+
+    var workspace: URL { directory }
+
+    func load(contract: SettingsContract) -> (configuration: TaskConfiguration, selected: OfficialTask, warning: String?) {
+        let url = directory.appendingPathComponent("settings-v2.json")
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return (TaskConfiguration(contract: contract), .routine, nil)
+        }
+        do {
+            let stored = try decoder.decode(StoredConfiguration.self, from: Data(contentsOf: url))
+            guard stored.schemaVersion == 2 else { throw CoreContractError.invalid("设置版本不受支持") }
+            try stored.configuration.validate(against: contract)
+            return (stored.configuration, stored.selectedTask, nil)
+        } catch {
+            let warning = "旧设置未能恢复，已使用官方默认值：\(error.localizedDescription)"
+            if FileManager.default.fileExists(atPath: url.path) { preserveCorrupted(url) }
+            return (TaskConfiguration(contract: contract), .routine, warning)
+        }
+    }
+
+    func save(configuration: TaskConfiguration, selected: OfficialTask, against contract: SettingsContract) throws {
+        try configuration.validate(against: contract)
+        try atomicWrite(try encoder.encode(StoredConfiguration(schemaVersion: 2, selectedTask: selected,
+                                                               configuration: configuration)),
+                        to: directory.appendingPathComponent("settings-v2.json"))
+    }
+
+    func loadRecord() -> RunRecord? {
+        let url = directory.appendingPathComponent("last-run.json")
+        do {
+            var record = try decoder.decode(RunRecord.self, from: Data(contentsOf: url))
+            if record.finishedAt == nil {
+                record.interrupted = true
+                record.result = "interrupted"
+                record.summary = "App 上次退出时任务尚未结束；未自动重跑"
+                record.finishedAt = Date()
+                try? saveRecord(record)
+            }
+            return record
+        } catch {
+            if FileManager.default.fileExists(atPath: url.path) { preserveCorrupted(url) }
+            return nil
+        }
+    }
+
+    func saveRecord(_ record: RunRecord) throws {
+        try atomicWrite(try encoder.encode(record), to: directory.appendingPathComponent("last-run.json"))
+    }
+
+    func loadTimestamps() -> [String: Int64] {
+        let url = directory.appendingPathComponent("task-timestamps.json")
+        guard let data = try? Data(contentsOf: url),
+              let values = try? decoder.decode([String: Int64].self, from: data) else { return [:] }
+        return values
+    }
+
+    func saveTimestamps(_ values: [String: Int64]) throws {
+        try atomicWrite(try encoder.encode(values), to: directory.appendingPathComponent("task-timestamps.json"))
+    }
+
+    private func preserveCorrupted(_ url: URL) {
+        let backup = url.appendingPathExtension("corrupted-\(UUID().uuidString)")
+        try? FileManager.default.moveItem(at: url, to: backup)
+    }
+
+    private func atomicWrite(_ data: Data, to url: URL) throws {
+        let temporary = url.appendingPathExtension("tmp-\(UUID().uuidString)")
+        try data.write(to: temporary, options: .atomic)
+        if FileManager.default.fileExists(atPath: url.path) {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: url)
+        }
+    }
+}
+
+// Official contracts are injected into every save; no global mutable contract is used.
+// MARK: - Single-writer task coordinator
+
+@MainActor
+final class TaskCoordinator: ObservableObject {
+    @Published private(set) var phase: TaskPhase = .idle
+    @Published private(set) var activeRunID: String?
+    @Published private(set) var lastRecord: RunRecord?
+    @Published private(set) var timestamps: [String: Int64] = [:]
+    @Published private(set) var summary: String = ""
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var cloudStage: String?
+    @Published private(set) var cloudProgress: String?
+    @Published var selectedTask: OfficialTask
+    @Published var configuration: TaskConfiguration
+
+    let contract: CoreContractBundle
+    let runtime: OfficialTaskRuntime
+    private let store: TaskPersistentStore
+    private let onLog: (String, String) -> Void
+    private var backgroundedAt: Date?
+    private var runTask: Task<Void, Never>?
+
+    var isBusy: Bool { ![.idle, .succeeded, .stopped, .failed].contains(phase) }
+    var isRunning: Bool { phase == .running || phase == .preparing || phase == .waitingForGame || phase == .paused }
+
+    init(store: TaskPersistentStore, contract: CoreContractBundle, runtime: OfficialTaskRuntime,
+         onLog: @escaping (String, String) -> Void) {
+        self.store = store
+        self.contract = contract
+        self.runtime = runtime
+        self.onLog = onLog
+        let loaded = store.load(contract: contract.settings)
+        self.configuration = loaded.configuration
+        self.selectedTask = loaded.selected
+        self.lastRecord = store.loadRecord()
+        self.timestamps = store.loadTimestamps()
+        self.summary = lastRecord?.summary ?? ""
+        if let warning = loaded.warning { onLog("WARN", warning) }
+    }
+
+    func select(_ task: OfficialTask) {
+        guard !isBusy else { return }
+        selectedTask = task
+        persistSettings()
+    }
+
+    func start() {
+        guard !isBusy else { return }
+        errorMessage = nil
+        do {
+            let settings = try configuration.payloadData(against: contract.settings)
+            try store.save(configuration: configuration, selected: selectedTask, against: contract.settings)
+            let runID = UUID().uuidString
+            let record = RunRecord(id: runID, task: selectedTask, startedAt: Date(), finishedAt: nil,
+                                   result: nil, summary: nil,
+                                   steps: [StepResult(name: selectedTask.stepName, status: .pending, detail: nil)],
+                                   failure: nil, coreRevision: contract.settings.upstreamRevision, interrupted: false)
+            activeRunID = runID
+            phase = .preparing
+            UIApplication.shared.isIdleTimerDisabled = true
+            summary = ""
+            lastRecord = record
+            try store.saveRecord(record)
+            let request = OfficialRunRequest(id: runID, task: selectedTask, settings: settings,
+                                             language: "zh_CN", workspace: store.workspace)
+            let runtime = self.runtime
+            runTask = Task { [weak self] in
+                do {
+                    let result = try await runtime.run(request) { [weak self] event in
+                        Task { @MainActor [weak self] in self?.receive(event, runID: runID) }
+                    }
+                    await self?.finish(result: result, runID: runID)
+                } catch {
+                    await self?.finish(error: error, runID: runID)
+                }
+            }
+        } catch {
+            activeRunID = nil
+            runTask = nil
+            UIApplication.shared.isIdleTimerDisabled = false
+            phase = .failed
+            errorMessage = error.localizedDescription
+            onLog("ERROR", error.localizedDescription)
+        }
+    }
+
+    func stop() {
+        guard let runID = activeRunID, isBusy else { return }
+        phase = .stopping
+        runtime.requestStop()
+        markRunningStepsStopped()
+        onLog("WARN", "已请求停止任务 \(runID)，等待安全收尾")
+    }
+
+    func pause() {
+        guard activeRunID != nil, phase == .running || phase == .waitingForGame else { return }
+        phase = .paused
+        runtime.requestPause()
+    }
+
+    func resume() {
+        guard activeRunID != nil, phase == .paused else { return }
+        phase = .running
+        runtime.requestResume()
+    }
+
+    func didEnterBackground() {
+        backgroundedAt = Date()
+        pause()
+    }
+
+    func didEnterForeground() {
+        defer { backgroundedAt = nil }
+        guard phase == .paused, let backgroundedAt else { return }
+        if Date().timeIntervalSince(backgroundedAt) >= 180 {
+            summary = "后台停留超过 3 分钟，正在安全结束本轮"
+            stop()
+        } else {
+            resume()
+        }
+    }
+
+    func binding(for key: String) -> Binding<Bool> {
+        Binding(get: { self.configuration[key]?.boolValue ?? false },
+                set: { self.configuration[key] = .bool($0); self.persistSettings() })
+    }
+
+    func stringBinding(for key: String) -> Binding<String> {
+        Binding(get: { self.configuration[key]?.stringValue ?? "" },
+                set: { self.configuration[key] = .string($0); self.persistSettings() })
+    }
+
+    func intBinding(for key: String, range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(get: { self.configuration[key]?.intValue ?? range.lowerBound },
+                set: { self.configuration[key] = .int(min(max($0, range.lowerBound), range.upperBound)); self.persistSettings() })
+    }
+
+    func intArrayBinding(for key: String, index: Int, range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(get: {
+            guard let values = self.configuration[key]?.arrayValue, values.indices.contains(index) else { return range.lowerBound }
+            return values[index].intValue ?? range.lowerBound
+        }, set: { newValue in
+            guard var values = self.configuration[key]?.arrayValue, values.indices.contains(index) else { return }
+            values[index] = .int(min(max(newValue, range.lowerBound), range.upperBound))
+            self.configuration[key] = .array(values)
+            self.persistSettings()
+        })
+    }
+
+    func listBinding(for key: String) -> Binding<String> {
+        Binding(get: {
+            self.configuration[key]?.arrayValue?.compactMap(\.stringValue).joined(separator: "\n") ?? ""
+        }, set: {
+            let values = $0.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            self.configuration[key] = .array(values.map(JSONValue.string))
+            self.persistSettings()
+        })
+    }
+
+    private func persistSettings() {
+        do { try store.save(configuration: configuration, selected: selectedTask, against: contract.settings) }
+        catch { errorMessage = error.localizedDescription; onLog("ERROR", error.localizedDescription) }
+    }
+
+    private func receive(_ event: OfficialRuntimeEvent, runID: String) {
+        guard activeRunID == runID, var record = lastRecord, record.id == runID else { return }
+        switch event {
+        case .log(let level, let message): onLog(level, message)
+        case .phase(let name):
+            if let next = TaskPhase(pythonName: name) { phase = next }
+        case .step(let name, let state, let detail):
+            let status = StepStatus(pythonName: state)
+            if let index = record.steps.firstIndex(where: { $0.name == name }) {
+                record.steps[index].status = status
+                record.steps[index].detail = detail
+            } else {
+                record.steps.append(StepResult(name: name, status: status, detail: detail))
+            }
+        case .progress(let values):
+            for key in contract.settings.progressKeys {
+                guard key != "power_plan", let seconds = values[key]?.doubleValue, seconds > 0 else { continue }
+                // Python timestamps are seconds. Convert to UI milliseconds exactly once.
+                timestamps[key] = Int64((seconds * 1000).rounded())
+            }
+            if let used = values["already_used_codes"]?.arrayValue {
+                configuration["already_used_codes"] = .array(used)
+                persistSettings()
+            }
+            persistTimestamps()
+        case .summary(let text): summary = text; record.summary = text
+        case .cloudState(let stage, let progress): cloudStage = stage; cloudProgress = progress
+        case .ocrStarting: summary = "正在初始化 OCR"
+        case .ocrReady(let milliseconds): summary = "OCR 已就绪（\(milliseconds)ms）"
+        }
+        lastRecord = record
+        persist(record)
+    }
+
+    private func persist(_ record: RunRecord) {
+        do { try store.saveRecord(record) }
+        catch { onLog("ERROR", "运行记录保存失败：\(error.localizedDescription)") }
+    }
+
+    private func persistTimestamps() {
+        do { try store.saveTimestamps(timestamps) }
+        catch { onLog("ERROR", "进度时间戳保存失败：\(error.localizedDescription)") }
+    }
+
+    private func finish(result: OfficialRunResult, runID: String) {
+        guard activeRunID == runID, var record = lastRecord else { return }
+        record.finishedAt = Date()
+        record.result = result.code
+        record.summary = result.summary
+        summary = result.summary
+        if result.code == "success" && record.steps.allSatisfy({ $0.status == .done || $0.status == .disabled }) {
+            phase = .succeeded
+        } else if result.code == "success" {
+            phase = .failed
+            record.result = "missing_step_result"
+            record.failure = "missing_step_result"
+            record.summary = "核心返回成功，但存在未给出终态的步骤；已按失败处理"
+            summary = record.summary ?? result.summary
+            errorMessage = record.summary
+        } else if result.code == "stopped" || contract.tasks.handoffs[result.code] != nil {
+            phase = .stopped
+            record.steps = record.steps.map { $0.status == .running || $0.status == .pending ?
+                StepResult(name: $0.name, status: .stopped, detail: $0.detail) : $0 }
+            if let handoff = contract.tasks.handoffs[result.code] {
+                record.summary = handoff
+                summary = handoff
+            }
+        } else {
+            phase = .failed
+            record.failure = result.code
+            record.steps = record.steps.map {
+                if $0.status == .running { return StepResult(name: $0.name, status: .failed, detail: result.summary) }
+                if $0.status == .pending { return StepResult(name: $0.name, status: .stopped, detail: $0.detail) }
+                return $0
+            }
+            errorMessage = result.summary
+        }
+        lastRecord = record
+        persist(record)
+        activeRunID = nil
+        runTask = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    private func finish(error: Error, runID: String) {
+        let result = OfficialRunResult(code: (error as? OfficialRuntimeError).map { _ in "runtime_unavailable" } ?? "runtime_error",
+                                       summary: error.localizedDescription)
+        finish(result: result, runID: runID)
+    }
+
+    private func markRunningStepsStopped() {
+        guard var record = lastRecord else { return }
+        record.steps = record.steps.map { $0.status == .running || $0.status == .pending ?
+            StepResult(name: $0.name, status: .stopped, detail: $0.detail) : $0 }
+        lastRecord = record
+        persist(record)
+    }
+}
+
+enum TaskPhase: String {
+    case idle, preparing, waitingForGame, running, paused, stopping, cleaning, succeeded, stopped, failed
+
+    init?(pythonName: String) {
+        switch pythonName.uppercased() {
+        case "IDLE": self = .idle
+        case "PREPARING": self = .preparing
+        case "WAITING_FOR_GAME": self = .waitingForGame
+        case "RUNNING": self = .running
+        case "PAUSED": self = .paused
+        case "STOPPING": self = .stopping
+        case "CLEANING": self = .cleaning
+        case "SUCCEEDED": self = .succeeded
+        case "STOPPED": self = .stopped
+        case "FAILED": self = .failed
+        default: return nil
+        }
+    }
+}

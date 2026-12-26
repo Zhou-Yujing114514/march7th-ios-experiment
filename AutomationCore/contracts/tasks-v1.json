@@ -1,0 +1,98 @@
+{
+  "handoffs": {
+    "dreamland_epilogue_walk": "10 关剧情已打完，还差尾声「回旋」：这段要自己跑图找艾莲，跑完再回来继续",
+    "unknowable_story_required": "遇到「混沌涟漪」剧情：这段要自己打完，再回来继续",
+    "unknowable_timeout": "已到单局时限，先停在这里。对局还留着，再开始会接着打",
+    "unknowable_tomb_locked": "「谁人的陵寝」还没解锁：前面的剧情关要自己打完，解锁后再回来开始"
+  },
+  "loopMaximumConsecutiveFailures": 3,
+  "runMode": "WEBVIEW_CLOUD",
+  "schemaVersion": 1,
+  "tasks": [
+    {
+      "id": "MAIN",
+      "order": 0,
+      "symbol": "play.circle.fill",
+      "title": "完整运行"
+    },
+    {
+      "id": "ROUTINE",
+      "order": 1,
+      "symbol": "sun.max.fill",
+      "title": "日常"
+    },
+    {
+      "id": "DAILY",
+      "order": 2,
+      "symbol": "checklist",
+      "title": "每日实训"
+    },
+    {
+      "id": "POWER",
+      "order": 3,
+      "symbol": "bolt.fill",
+      "title": "清体力"
+    },
+    {
+      "id": "REDEEM",
+      "order": 4,
+      "symbol": "ticket.fill",
+      "title": "兑换码"
+    },
+    {
+      "id": "CURRENCY_WARS",
+      "order": 5,
+      "symbol": "dollarsign.circle.fill",
+      "title": "货币战争"
+    },
+    {
+      "id": "CURRENCY_WARS_LOOP",
+      "order": 6,
+      "symbol": "repeat.circle.fill",
+      "title": "货币战争 · 循环"
+    },
+    {
+      "id": "DIVERGENT",
+      "order": 7,
+      "symbol": "sparkles.rectangle.stack.fill",
+      "title": "差分宇宙"
+    },
+    {
+      "id": "DIVERGENT_LOOP",
+      "order": 8,
+      "symbol": "repeat.circle.fill",
+      "title": "差分宇宙 · 循环"
+    },
+    {
+      "id": "FORGOTTEN_HALL",
+      "order": 9,
+      "symbol": "moon.stars.fill",
+      "title": "混沌回忆"
+    },
+    {
+      "id": "PURE_FICTION",
+      "order": 10,
+      "symbol": "book.fill",
+      "title": "虚构叙事"
+    },
+    {
+      "id": "APOCALYPTIC",
+      "order": 11,
+      "symbol": "flame.fill",
+      "title": "末日幻影"
+    },
+    {
+      "id": "UNKNOWABLE",
+      "order": 12,
+      "symbol": "cube.transparent.fill",
+      "title": "模拟宇宙·不可知域"
+    },
+    {
+      "id": "DREAMLAND",
+      "order": 13,
+      "symbol": "gamecontroller.fill",
+      "title": "二相乐园游梦记"
+    }
+  ],
+  "upstreamRevision": "bd4b3267625167b6f130785cdf5d028c3f0830e3"
+}

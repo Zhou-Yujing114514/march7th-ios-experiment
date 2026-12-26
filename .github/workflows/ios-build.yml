@@ -2,26 +2,43 @@ name: iOS Cloud Build
 
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
-  build:
-    name: xcodebuild on macOS
-    runs-on: macos-latest
-    timeout-minutes: 30
+  verify-and-build:
+    name: Contracts, tests and xcodebuild
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout with pinned automation core
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Xcode version
-        run: xcodebuild -version
+      - name: Set up Python for contract generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install contract generator dependency
+        run: python -m pip install PyYAML
 
-      - name: List schemes
-        run: xcodebuild -project March7thiOS.xcodeproj -list
-
-      - name: Build (unsigned verification)
+      - name: Verify generated contracts are current
         run: |
+          python AutomationCore/scripts/generate_contracts.py
+          git diff --exit-code -- AutomationCore/contracts AutomationCore/upstream
+          python -m unittest discover -s AutomationCore/tests -v
+
+      - name: Run Swift core contract tests
+        run: swift test
+
+      - name: Xcode version and schemes
+        run: |
+          xcodebuild -version
+          xcodebuild -project March7thiOS.xcodeproj -list
+
+      - name: Build unsigned iOS App
+        run: |
+          set -o pipefail
           xcodebuild -project March7thiOS.xcodeproj \
             -scheme March7thiOS \
             -configuration Debug \
@@ -30,18 +47,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build | tee xcodebuild.log
 
-      - name: Package IPA
+      - name: Package unsigned IPA
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Debug-iphoneos/March7thiOS.app Payload/
           zip -qry march7th-ios-unsigned.ipa Payload
+          shasum -a 256 march7th-ios-unsigned.ipa > march7th-ios-unsigned.sha256
           ls -lh march7th-ios-unsigned.ipa
 
-      - name: Upload artifact
+      - name: Upload build and verification evidence
         uses: actions/upload-artifact@v4
         with:
           name: march7th-ios-unsigned
-          path: march7th-ios-unsigned.ipa
+          path: |
+            march7th-ios-unsigned.ipa
+            march7th-ios-unsigned.sha256
+            xcodebuild.log
+            AutomationCore/contracts/*.json
           retention-days: 30

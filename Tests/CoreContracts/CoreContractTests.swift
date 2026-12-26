@@ -75,11 +75,11 @@ final class CoreContractTests: XCTestCase {
         XCTAssertThrowsError(try duplicateTeam.validate(against: contract))
     }
 
-    func testNullableOfficialSupportEntriesRemainValid() throws {
+    func testOfficialSupportEntriesRemainValid() throws {
         let contract = try settings()
         let configuration = TaskConfiguration(contract: contract)
         let entries = configuration["borrow_friends"]?.arrayValue ?? []
-        XCTAssertTrue(entries.contains(.null))
+        XCTAssertTrue(entries.contains(.array([.string("None"), .string("")])))
         try configuration.validate(against: contract)
     }
 }

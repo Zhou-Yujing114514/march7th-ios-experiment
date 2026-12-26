@@ -308,8 +308,14 @@ struct TaskConfiguration: Codable, Equatable {
             }
         }
         if let friends = values["borrow_friends"]?.arrayValue {
-            guard friends.allSatisfy({ $0 == .null || $0.stringValue?.isEmpty == false }) else {
-                throw CoreContractError.invalid("助战列表只能包含角色名或空位")
+            var keys: Set<String> = []
+            guard friends.count <= 6 else { throw CoreContractError.invalid("助战列表最多 6 项") }
+            for entry in friends {
+                guard let row = entry.arrayValue, row.count == 2,
+                      let key = row[0].stringValue, !key.isEmpty,
+                      row[1].stringValue != nil, keys.insert(key).inserted else {
+                    throw CoreContractError.invalid("助战项必须是唯一的 [角色ID, 好友备注] 二元项")
+                }
             }
         }
         if let codes = values["redemption_code"]?.arrayValue {

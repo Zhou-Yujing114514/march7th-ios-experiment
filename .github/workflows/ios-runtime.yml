@@ -1,0 +1,34 @@
+name: iOS Python dependency resolution
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-runtime-resolution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-device-wheels:
+    name: Resolve CPython 3.14 iPhone dependencies
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+      - name: Resolve iPhone wheels and Python XCFramework
+        run: |
+          set -o pipefail
+          bash AutomationCore/scripts/resolve_ios_wheels.sh 2>&1 | tee ios-wheel-resolution.log
+      - name: Upload dependency resolution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-python3.14-wheel-resolution
+          path: |
+            .build/ios-runtime/dist/
+            ios-wheel-resolution.log
+          if-no-files-found: warn
+          retention-days: 14

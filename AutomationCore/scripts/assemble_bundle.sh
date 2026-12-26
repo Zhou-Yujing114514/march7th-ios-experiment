@@ -47,6 +47,39 @@ echo "python slice: $(basename "$slice")"
 rm -rf "${DEST}"
 mkdir -p "${DEST}/Android/app/src/main/python" "${DEST}/ios" "${DEST}/assets" "${DEST}/site-packages"
 
+# CPython's iOS support package keeps the standard library *outside* the
+# framework: pure-Python modules under Python.xcframework/lib/python3.14 and the
+# device extensions under <slice>/lib-*/python3.14/lib-dynload. Xcode embeds
+# only Python.framework, so without this copy the app ships an interpreter
+# binary and no os.py at all, and PyConfig.home has nothing to point at.
+PY_VERSION="3.14"
+XCF="${SRCROOT}/Frameworks/Python.xcframework"
+STDLIB_SRC="${XCF}/lib/python${PY_VERSION}"
+if [ ! -f "${STDLIB_SRC}/os.py" ]; then
+  echo "error: 标准库缺失：${STDLIB_SRC} 下没有 os.py（先运行 resolve_ios_wheels.sh）" >&2
+  exit 1
+fi
+HOME_DEST="${DEST}/python-home/lib/python${PY_VERSION}"
+mkdir -p "${HOME_DEST}"
+# Copy first, prune the copy: the staged xcframework stays intact for linking
+# and for the next incremental build.
+cp -R "${STDLIB_SRC}/." "${HOME_DEST}/"
+# test/ and the desktop-only packages are never imported by the core and would
+# add tens of megabytes to the bundle.
+for skip in test idlelib tkinter turtledemo ensurepip pydoc_data site-packages; do
+  rm -rf "${HOME_DEST:?}/${skip}"
+done
+rm -rf "${HOME_DEST}"/config-"${PY_VERSION}"-*
+find "${HOME_DEST}" -name '*.a' -delete 2>/dev/null || true
+
+DYNLOAD="$(find "$(dirname "${slice}")" -maxdepth 4 -type d -path "*python${PY_VERSION}/lib-dynload" | head -1)"
+if [ -z "${DYNLOAD}" ]; then
+  echo "error: 找到标准库但没有找到 lib-dynload（$(dirname "${slice}") 下）" >&2
+  exit 1
+fi
+cp -R "${DYNLOAD}" "${HOME_DEST}/lib-dynload"
+echo "stdlib: $(find "${HOME_DEST}" -name '*.py' | wc -l | tr -d ' ') 个模块，lib-dynload $(ls "${HOME_DEST}/lib-dynload" | wc -l | tr -d ' ') 个扩展"
+
 for name in module tasks utils 3rdparty; do
   if [ -d "${CORE}/${name}" ]; then
     cp -R "${CORE}/${name}" "${DEST}/${name}"
@@ -102,6 +135,6 @@ if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${CODE_SIGNING_ALLOWED:-YES}"
       exit 1
     fi
     signed=$((signed + 1))
-  done < <(find "${DEST}/site-packages" -type f \( -name "*.so" -o -name "*.dylib" \) -print0)
+  done < <(find "${DEST}/site-packages" "${DEST}/python-home" -type f \( -name "*.so" -o -name "*.dylib" \) -print0)
   echo "signed ${signed} wheel extensions"
 fi

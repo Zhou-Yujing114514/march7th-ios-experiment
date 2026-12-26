@@ -44,20 +44,24 @@ struct CPythonEnvironment {
 
     static let pythonVersion = "3.14"
 
-    /// The interpreter's home is not always the framework root: some builds ship
-    /// the standard library under `Resources/`. Probe instead of assuming, and
-    /// report the concrete path that was checked when nothing matches.
+    /// The interpreter's home is not always the framework root: the BeeWare
+    /// support package keeps `lib/python3.14` *outside* Python.framework, so the
+    /// build phase copies it to `March7thCore/python-home` and that location is
+    /// what a correctly packaged app resolves to. Probe the framework-internal
+    /// layouts too, and report every concrete path that was checked on failure.
     static func resolve(bundle: Bundle = .main) -> Result<CPythonEnvironment, CPythonSetupError> {
         guard let frameworksURL = bundle.privateFrameworksURL else {
             return .failure(CPythonSetupError("无法定位 App 的 Frameworks 目录"))
         }
+        guard let resourceURL = bundle.resourceURL else {
+            return .failure(CPythonSetupError("无法定位 App 的 Resources 目录"))
+        }
         let framework = frameworksURL.appendingPathComponent("Python.framework", isDirectory: true)
         let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: framework.path) else {
-            return .failure(CPythonSetupError("Python.xcframework 尚未嵌入（缺少 Frameworks/Python.framework）"))
-        }
 
+        let bundledHome = resourceURL.appendingPathComponent("March7thCore/python-home", isDirectory: true)
         let homeCandidates = [
+            bundledHome,
             framework,
             framework.appendingPathComponent("Resources", isDirectory: true),
             framework.appendingPathComponent("Versions/Current", isDirectory: true),
@@ -66,15 +70,17 @@ struct CPythonEnvironment {
             fileManager.fileExists(atPath: $0.appendingPathComponent("lib/python\(pythonVersion)/os.py").path)
         }) else {
             let checked = homeCandidates.map(\.path).joined(separator: "、")
-            return .failure(CPythonSetupError("Python.framework 内找不到标准库，已检查：\(checked)"))
+            return .failure(CPythonSetupError("找不到 CPython 标准库（lib/python\(pythonVersion)/os.py），已检查：\(checked)"))
         }
 
-        guard let resourceURL = bundle.resourceURL else {
-            return .failure(CPythonSetupError("无法定位 App 的 Resources 目录"))
-        }
         let coreRoot = resourceURL.appendingPathComponent("March7thCore", isDirectory: true)
         guard fileManager.fileExists(atPath: coreRoot.appendingPathComponent("module").path) else {
             return .failure(CPythonSetupError("官方核心未打包（缺少 March7thCore/module）"))
+        }
+        // `_asyncio`, `_json`, `zlib` … are device extensions; without them the
+        // interpreter starts and then fails on the first stdlib import.
+        guard fileManager.fileExists(atPath: home.appendingPathComponent("lib/python\(pythonVersion)/lib-dynload").path) else {
+            return .failure(CPythonSetupError("标准库缺少 lib-dynload（\(home.path)/lib/python\(pythonVersion)/lib-dynload）"))
         }
         let shimDirectory = coreRoot.appendingPathComponent("ios", isDirectory: true)
         guard fileManager.fileExists(atPath: shimDirectory.appendingPathComponent("ios_task.py").path) else {

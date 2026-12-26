@@ -190,7 +190,7 @@ struct ContentView: View {
     @State private var autoScroll = true
     @State private var copied = false
     @State private var showClearConfirm = false
-    @State private var shareURL: URL?
+    @State private var shareItem: ShareItem?
     @State private var exportError: String?
     @State private var historyInfo: String?
 
@@ -694,7 +694,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .tint(M7Theme.secondary)
                 Button {
-                    do { shareURL = try state.exportLogs() }
+                    do { shareItem = ShareItem(url: try state.exportLogs()) }
                     catch { exportError = error.localizedDescription }
                 } label: {
                     Label("导出", systemImage: "square.and.arrow.up")
@@ -798,8 +798,8 @@ struct ContentView: View {
             Button("清空内存与当前文件", role: .destructive) { state.clearLogs() }
             Button("取消", role: .cancel) {}
         }
-        .sheet(item: $shareURL) { url in
-            ShareSheet(url: url)
+        .sheet(item: $shareItem) { item in
+            ShareSheet(url: item.url)
         }
         .alert("导出失败",
                isPresented: Binding(get: { exportError != nil },
@@ -885,6 +885,12 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
+}
+
+/// sheet(item:) 需要 Identifiable，而 URL 不遵循该协议，用包装类型承载。
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
 }
 
 /// 系统分享面板，用于导出日志文件。

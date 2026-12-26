@@ -93,6 +93,108 @@ static void m7a_set_error(char **errorOut, const char *message) {
     }
 }
 
+// MARK: - Python stdout/stderr capture
+
+static M7ALogFn g_logFn = NULL;
+static void *g_logContext = NULL;
+
+void M7ASetLogCallback(M7ALogFn fn, void *context) {
+    g_logFn = fn;
+    g_logContext = context;
+}
+
+static PyObject *m7a_log_log(PyObject *self, PyObject *args) {
+    int level = 0;
+    const char *message = NULL;
+    if (!PyArg_ParseTuple(args, "is", &level, &message)) {
+        return NULL;
+    }
+    if (g_logFn != NULL && message != NULL) {
+        g_logFn(g_logContext, level, message);
+    }
+    Py_RETURN_NONE;
+}
+
+static PyMethodDef m7a_log_methods[] = {
+    {"log", m7a_log_log, METH_VARARGS,
+     "Forward one line of Python output to the Swift log area."},
+    {NULL, NULL, 0, NULL},
+};
+
+static struct PyModuleDef m7a_log_module = {
+    PyModuleDef_HEAD_INIT,
+    "m7a_log",
+    "Native log sink for embedded Python stdout/stderr.",
+    -1,
+    m7a_log_methods,
+};
+
+/// Replaces sys.stdout/sys.stderr with line-buffered writers that call back into
+/// Swift. The official core prints progress and warnings through these streams;
+/// without this they are lost in the embedded process.
+static int m7a_install_stdio(void) {
+    PyObject *module = PyModule_Create(&m7a_log_module);
+    if (module == NULL) {
+        return -1;
+    }
+    PyObject *sys = PyImport_ImportModule("sys");
+    if (sys == NULL) {
+        Py_DECREF(module);
+        return -1;
+    }
+    PyObject *modules = PyModule_GetDict(sys);
+    if (modules == NULL || PyDict_SetItemString(modules, "m7a_log", module) != 0) {
+        Py_DECREF(sys);
+        Py_DECREF(module);
+        return -1;
+    }
+    Py_DECREF(sys);
+    // PyDict_SetItemString keeps its own reference, so the local one is free.
+    Py_DECREF(module);
+
+    static const char *install_code =
+        "import sys, m7a_log\n"
+        "class _M7ALogWriter:\n"
+        "    def __init__(self, level):\n"
+        "        self.level = level\n"
+        "        self.buffer = ''\n"
+        "    def write(self, text):\n"
+        "        if not text:\n"
+        "            return 0\n"
+        "        self.buffer += text\n"
+        "        while '\\n' in self.buffer:\n"
+        "            line, self.buffer = self.buffer.split('\\n', 1)\n"
+        "            if line:\n"
+        "                m7a_log.log(self.level, line)\n"
+        "        return len(text)\n"
+        "    def flush(self):\n"
+        "        if self.buffer:\n"
+        "            m7a_log.log(self.level, self.buffer)\n"
+        "            self.buffer = ''\n"
+        "    def isatty(self):\n"
+        "        return False\n"
+        "sys.stdout = _M7ALogWriter(0)\n"
+        "sys.stderr = _M7ALogWriter(2)\n";
+    if (PyRun_SimpleString(install_code) != 0) {
+        PyErr_Print();
+        return -1;
+    }
+    return 0;
+}
+
+static void m7a_flush_stdio_locked(void) {
+    if (!Py_IsInitialized()) {
+        return;
+    }
+    PyRun_SimpleString("import sys\n"
+                       "try:\n"
+                       "    sys.stdout.flush()\n"
+                       "    sys.stderr.flush()\n"
+                       "except Exception:\n"
+                       "    pass\n");
+    PyErr_Clear();
+}
+
 // MARK: - The object the official core calls
 
 typedef struct {
@@ -254,6 +356,11 @@ int M7APythonStart(const char *homePath, char **errorOut) {
         return -1;
     }
 
+    if (m7a_install_stdio() != 0) {
+        m7a_set_error(errorOut, "无法安装 Python stdout/stderr 日志捕获");
+        return -1;
+    }
+
     if (PyType_Ready(&M7ANativeType) < 0) {
         PyErr_Clear();
         m7a_set_error(errorOut, "PyType_Ready failed for the native bridge type");
@@ -372,6 +479,9 @@ int M7APythonRun(M7AHostCallbacks callbacks,
     result = 0;
 
 done:
+    // Flush partial stdout/stderr lines before releasing the GIL so the last
+    // progress line of a task is not lost when the worker thread exits.
+    m7a_flush_stdio_locked();
     if (result != 0 && errorOut != NULL) {
         *errorOut = m7a_take_error();
     }

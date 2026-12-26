@@ -77,6 +77,17 @@ final class AppState: ObservableObject {
         host.onLog = { [weak self] level, message in self?.log(level, message, source: "web") }
         host.onBridgeStateChanged = { [weak self] ready in self?.bridgeReady = ready }
         engine.onLog = { [weak self] level, message in self?.log(level, message, source: "engine") }
+        // Python 的 print / logging / warnings / traceback 会逐行进入日志区，
+        // 这样任务卡在某一步时能看到官方核心的原始输出。
+        PythonLogSink.install { [weak self] level, message in
+            let tag: String
+            switch level {
+            case 2: tag = "ERROR"
+            case 1: tag = "WARN"
+            default: tag = "INFO"
+            }
+            self?.log(tag, message, source: "python")
+        }
         log("INFO", "iOS 实验版已启动，请先在登录页登录官服云·星穹铁道", source: "app")
     }
 

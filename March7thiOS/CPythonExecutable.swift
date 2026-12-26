@@ -14,6 +14,30 @@
 
 import Foundation
 
+// MARK: - Python stdout/stderr sink
+
+/// C 层把 Python 的 print、logging、警告和 traceback 逐行回调到这里。
+/// 回调可能发生在 Python 工作线程，因此统一切回主线程写入日志区。
+enum PythonLogSink {
+    static var handler: ((Int32, String) -> Void)?
+
+    static func install(_ handler: @escaping (Int32, String) -> Void) {
+        PythonLogSink.handler = handler
+        M7ASetLogCallback(m7aPythonLogCallback, nil)
+    }
+}
+
+@_cdecl("m7a_python_log_callback")
+func m7aPythonLogCallback(_ context: UnsafeMutableRawPointer?,
+                          _ level: Int32,
+                          _ message: UnsafePointer<CChar>?) {
+    guard let message else { return }
+    let text = String(cString: message)
+    DispatchQueue.main.async {
+        PythonLogSink.handler?(level, text)
+    }
+}
+
 // MARK: - Locating the runtime inside the app bundle
 
 /// Where the embedded interpreter, the pinned official core and the iOS shim
@@ -230,11 +254,13 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
     private func startInterpreterIfNeeded(_ environment: CPythonEnvironment) throws {
         if interpreterStarted { return }
 
+        PythonLogSink.handler?(0, "正在初始化 CPython 3.14，home=\(environment.home.path)")
         var message: UnsafeMutablePointer<CChar>?
         let started = environment.home.path.withCString { M7APythonStart($0, &message) }
         guard started == 0 else {
             let reason = message.map { String(cString: $0) } ?? "CPython 初始化失败"
             if let message { M7AFreeString(message) }
+            PythonLogSink.handler?(2, "CPython 初始化失败：\(reason)")
             throw OfficialRuntimeError.unavailable(reason)
         }
         interpreterStarted = true
@@ -250,9 +276,11 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
             if added != 0 {
                 let reason = pathError.map { String(cString: $0) } ?? "无法加入搜索路径 \(path)"
                 if let pathError { M7AFreeString(pathError) }
+                PythonLogSink.handler?(2, "加入 Python 搜索路径失败：\(reason)")
                 throw OfficialRuntimeError.unavailable(reason)
             }
         }
+        PythonLogSink.handler?(0, "CPython 初始化完成，官方核心与依赖搜索路径已就绪")
     }
 
     private func execute(_ request: OfficialRunRequest, environment: CPythonEnvironment) throws -> String {
@@ -260,6 +288,7 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
             throw OfficialRuntimeError.invalidResponse("设置无法解码为 UTF-8 JSON")
         }
 
+        PythonLogSink.handler?(0, "开始执行任务 \(request.task.rawValue)，runID=\(request.id)")
         var callbacks = M7AHostCallbacks()
         callbacks.context = Unmanaged.passUnretained(self).toOpaque()
         callbacks.callHost = { context, method, arguments in
@@ -303,11 +332,13 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
             let reason = errorPointer.map { String(cString: $0) } ?? "官方核心运行失败"
             if let errorPointer { M7AFreeString(errorPointer) }
             if let codePointer { M7AFreeString(codePointer) }
+            PythonLogSink.handler?(2, "任务 \(request.task.rawValue) 失败：\(reason)")
             throw OfficialRuntimeError.invalidResponse(reason)
         }
 
         let code = codePointer.map { String(cString: $0) } ?? "runtime_error"
         if let codePointer { M7AFreeString(codePointer) }
+        PythonLogSink.handler?(0, "任务 \(request.task.rawValue) 返回：\(code)")
         return code
     }
 

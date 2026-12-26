@@ -38,12 +38,23 @@ typedef void (*M7AEmitFn)(void *context,
                           const char *event,
                           const char *payloadJSON);
 
+/// Handles one line of Python stdout/stderr. ``level`` is 0 for stdout,
+/// 1 for warnings and 2 for stderr/errors. The string is NUL-terminated and
+/// remains valid only for the duration of the callback.
+typedef void (*M7ALogFn)(void *context,
+                         int level,
+                         const char *message);
+
 typedef struct {
     void *context;
     M7AHostCallFn callHost;
     M7AHostCaptureFn captureHost;
     M7AEmitFn emit;
 } M7AHostCallbacks;
+
+/// Installs the global Python log sink. Call once before M7APythonStart; the
+/// callback may be invoked from a Python worker thread.
+void M7ASetLogCallback(M7ALogFn fn, void *context);
 
 /// Initialises CPython once. ``homePath`` is the directory that contains
 /// ``lib/python3.14``, normally the embedded Python.framework.

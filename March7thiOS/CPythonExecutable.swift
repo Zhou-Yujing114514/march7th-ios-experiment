@@ -440,6 +440,12 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
             let level = (args.count > 1 ? args[1] as? String : nil) ?? "INFO"
             let message = (args.count > 3 ? args[3] as? String : nil) ?? ""
             event = .log(level: level, message: message)
+        case "console":
+            // Python stdout/stderr 逐行转发：print、logging、未捕获 traceback。
+            // payload: { level, text, stream }
+            let level = (body["level"] as? String) ?? "INFO"
+            let text = (body["text"] as? String) ?? ""
+            event = .log(level: level, message: text)
         case "phase":
             event = .phase(body["name"] as? String ?? "UNKNOWN")
         case "step":

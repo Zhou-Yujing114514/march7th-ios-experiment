@@ -54,9 +54,11 @@ final class AppState: ObservableObject {
             let runtime = EmbeddedPythonRuntime(host: adapter,
                                                 executable: CPythonExecutable(adapter: adapter))
             return TaskCoordinator(store: store, contract: contract, runtime: runtime) { [weak self] level, message in
-                self?.log(level, message)
+                self?.log(level, message, source: "runtime")
             }
         } catch {
+            // 日志区可能还没建立，先把致命错误写到文件，便于下次导出排查。
+            LogWriter.appendCrash("核心运行环境初始化失败：\(error.localizedDescription)")
             fatalError("核心运行环境初始化失败：\(error.localizedDescription)")
         }
     }()
@@ -69,17 +71,66 @@ final class AppState: ObservableObject {
     @Published var dimmed = false
     @Published var selectedFlowID: String = "daily_rewards"
     let flows = FlowLoader.load()
+    private let logWriter = LogWriter()
 
     init() {
-        host.onLog = { [weak self] level, message in self?.log(level, message) }
+        host.onLog = { [weak self] level, message in self?.log(level, message, source: "web") }
         host.onBridgeStateChanged = { [weak self] ready in self?.bridgeReady = ready }
-        engine.onLog = { [weak self] level, message in self?.log(level, message) }
-        log("INFO", "iOS 实验版已启动，请先在登录页登录官服云·星穹铁道")
+        engine.onLog = { [weak self] level, message in self?.log(level, message, source: "engine") }
+        log("INFO", "iOS 实验版已启动，请先在登录页登录官服云·星穹铁道", source: "app")
     }
 
-    func log(_ level: String, _ message: String) {
-        logs.append(LogLine(time: Date(), level: level, message: message))
-        if logs.count > 400 { logs.removeFirst(logs.count - 400) }
+    func log(_ level: String, _ message: String, source: String? = nil) {
+        let line = LogLine(time: Date(), level: level.uppercased(), message: message, source: source)
+        logs.append(line)
+        if logs.count > 3000 { logs.removeFirst(logs.count - 3000) }
+        logWriter.append(line)
+    }
+
+    /// 清空内存与当前会话日志文件。
+    func clearLogs() {
+        logs.removeAll()
+        logWriter.clearFile()
+    }
+
+    /// 当前会话日志文件路径（便于在“文件” App 中定位）。
+    var logFileURL: URL { logWriter.fileURL }
+
+    /// 导出当前会话日志文件（供系统分享）。
+    func exportLogs() throws -> URL {
+        try logWriter.exportFile()
+    }
+
+    /// 复制文本：传入筛选结果时只复制筛选后的内容。
+    func logPlainText(_ lines: [LogLine]? = nil) -> String {
+        (lines ?? logs).map(\.fullFormatted).joined(separator: "\n")
+    }
+
+    /// 载入最近一次会话的日志文件（不含当前文件），插入到列表顶部。
+    /// 返回成功解析的行数；0 表示没有可用历史。
+    @discardableResult
+    func loadPreviousLogs() -> Int {
+        let fm = FileManager.default
+        let currentName = logWriter.fileURL.lastPathComponent
+        let urls = (try? fm.contentsOfDirectory(
+            at: logWriter.directory,
+            includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let candidates = urls
+            .filter { $0.pathExtension == "log" && $0.lastPathComponent != currentName }
+            .sorted {
+                let d0 = try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                let d1 = try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                return (d0 ?? .distantPast) > (d1 ?? .distantPast)
+            }
+        guard let url = candidates.first,
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return 0 }
+        let parsed = text
+            .components(separatedBy: .newlines)
+            .compactMap { LogLine.parseHistory($0) }
+        guard !parsed.isEmpty else { return 0 }
+        logs.insert(contentsOf: parsed, at: 0)
+        if logs.count > 3000 { logs.removeLast(logs.count - 3000) }
+        return parsed.count
     }
 
     func switchMode(_ newMode: CloudMode) {
@@ -132,6 +183,43 @@ struct CloudWebView: UIViewRepresentable {
 struct ContentView: View {
     @StateObject private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
+
+    // 日志页交互状态
+    @State private var searchText = ""
+    @State private var levelFilter: LogLevelFilter = .all
+    @State private var autoScroll = true
+    @State private var copied = false
+    @State private var showClearConfirm = false
+    @State private var shareURL: URL?
+    @State private var exportError: String?
+    @State private var historyInfo: String?
+
+    enum LogLevelFilter: String, CaseIterable, Identifiable {
+        case all, info, warn, error
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .all: return "全部"
+            case .info: return "信息"
+            case .warn: return "警告"
+            case .error: return "错误"
+            }
+        }
+        func matches(_ level: String) -> Bool {
+            switch self {
+            case .all: return true
+            case .info: return level == "INFO" || level == "DEBUG" || level == "VERBOSE"
+            case .warn: return level == "WARN" || level == "WARNING"
+            case .error: return level == "ERROR" || level == "FATAL" || level == "CRITICAL"
+            }
+        }
+    }
+
+    private static let logTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
 
     var body: some View {
         ZStack {
@@ -528,46 +616,204 @@ struct ContentView: View {
 
     // MARK: - 日志页
 
+    private var filteredLogs: [LogLine] {
+        state.logs.filter { line in
+            levelFilter.matches(line.level) &&
+            (searchText.isEmpty ||
+             line.message.localizedCaseInsensitiveContains(searchText) ||
+             line.fullFormatted.localizedCaseInsensitiveContains(searchText))
+        }
+    }
+
+    private func levelColor(_ level: String) -> Color {
+        if level == "ERROR" || level == "FATAL" || level == "CRITICAL" { return .red }
+        if level == "WARN" || level == "WARNING" { return Color.orange }
+        return M7Theme.secondary
+    }
+
+    private func copyFilteredLogs() {
+        UIPasteboard.general.string = state.logPlainText(filteredLogs)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+    }
+
+    @ViewBuilder private func logRow(_ line: LogLine) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Circle()
+                .fill(levelColor(line.level))
+                .frame(width: 6, height: 6)
+                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(Self.logTimeFormatter.string(from: line.time))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(M7Theme.onSurfaceVariant)
+                    Text(line.level)
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(levelColor(line.level))
+                    if let src = line.source {
+                        Text(src)
+                            .font(.system(size: 9))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(M7Theme.surfaceVariant)
+                            .foregroundStyle(M7Theme.onSurfaceVariant)
+                            .clipShape(Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(line.message)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(
+                        (line.level == "ERROR" || line.level == "FATAL") ? .red : M7Theme.onSurface)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, 4)
+        .opacity(line.isHistory ? 0.6 : 1)
+    }
+
     private var logsView: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("运行日志")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(M7Theme.onSurface)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("运行日志")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(M7Theme.onSurface)
+                    Text("共 \(state.logs.count) 条 · 显示 \(filteredLogs.count) 条")
+                        .font(.caption2)
+                        .foregroundStyle(M7Theme.onSurfaceVariant)
+                }
                 Spacer()
-                Button("清空") { state.logs.removeAll() }
-                    .font(.caption)
-                    .foregroundStyle(M7Theme.primary)
+                Button {
+                    copyFilteredLogs()
+                } label: {
+                    Label(copied ? "已复制" : "复制",
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .tint(M7Theme.secondary)
+                Button {
+                    do { shareURL = try state.exportLogs() }
+                    catch { exportError = error.localizedDescription }
+                } label: {
+                    Label("导出", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+                .tint(M7Theme.secondary)
+                Button {
+                    let count = state.loadPreviousLogs()
+                    autoScroll = false
+                    historyInfo = count > 0
+                        ? "已载入上次会话的 \(count) 条日志（顶部灰色条目）"
+                        : "没有可载入的历史日志"
+                } label: {
+                    Label("历史", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.bordered)
+                .tint(M7Theme.secondary)
+                Button(role: .destructive) {
+                    showClearConfirm = true
+                } label: {
+                    Label("清空", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
             }
-           ScrollViewReader { proxy in
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                TextField("搜索日志内容…", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.caption)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                }
+            }
+            .padding(8)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(M7Theme.outlineVariant))
+
+            HStack(spacing: 10) {
+                Picker("级别", selection: $levelFilter) {
+                    ForEach(LogLevelFilter.allCases) { f in
+                        Text(f.title).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 280)
+                Spacer()
+                Toggle(isOn: $autoScroll) {
+                    Text("自动滚动").font(.caption)
+                }
+                .toggleStyle(.switch)
+                .tint(M7Theme.secondary)
+            }
+
+            ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(state.logs) { line in
-                            HStack(alignment: .top, spacing: 6) {
-                                Circle()
-                                    .fill(line.level == "ERROR" ? Color.red :
-                                          line.level == "WARN" ? Color.orange : M7Theme.success)
-                                    .frame(width: 6, height: 6)
-                                    .padding(.top, 5)
-                                Text(line.formatted)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(line.level == "ERROR" ? .red : M7Theme.onSurface)
+                        if filteredLogs.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "doc.text.magnifyingglass")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(M7Theme.outlineVariant)
+                                Text(state.logs.isEmpty
+                                     ? "暂无日志，启动任务后这里会实时输出"
+                                     : "没有匹配的日志")
+                                    .font(.caption)
+                                    .foregroundStyle(M7Theme.onSurfaceVariant)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(line.id)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                        }
+                        ForEach(filteredLogs) { line in
+                            logRow(line).id(line.id)
                         }
                     }
                     .padding(12)
                 }
                 .background(M7Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .frame(minHeight: 360)
-                .onChange(of: state.logs.count) { _ in
-                    if let last = state.logs.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                    }
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(M7Theme.outlineVariant))
+                .frame(minHeight: 320)
+                .onChange(of: filteredLogs.count) { _ in
+                    guard autoScroll, let last = filteredLogs.last else { return }
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
+
+            Text(state.logFileURL.path)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(M7Theme.onSurfaceVariant)
+                .lineLimit(1)
+                .textSelection(.enabled)
+        }
+        .confirmationDialog("清空全部日志？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空内存与当前文件", role: .destructive) { state.clearLogs() }
+            Button("取消", role: .cancel) {}
+        }
+        .sheet(item: $shareURL) { url in
+            ShareSheet(url: url)
+        }
+        .alert("导出失败",
+               isPresented: Binding(get: { exportError != nil },
+                                    set: { if !$0 { exportError = nil } })) {
+            Button("好的", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
+        }
+        .alert("历史日志",
+               isPresented: Binding(get: { historyInfo != nil },
+                                    set: { if !$0 { historyInfo = nil } })) {
+            Button("好的", role: .cancel) {}
+        } message: {
+            Text(historyInfo ?? "")
         }
     }
 
@@ -639,6 +885,17 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
+}
+
+/// 系统分享面板，用于导出日志文件。
+struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 #Preview {

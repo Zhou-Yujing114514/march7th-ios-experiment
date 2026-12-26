@@ -167,11 +167,142 @@ struct LogLine: Identifiable {
     let time: Date
     let level: String
     let message: String
+    /// 来源模块（host / engine / runtime / python），仅用于界面区分。
+    var source: String? = nil
+    /// 从历史日志文件载入的行，界面上以弱化样式显示。
+    var isHistory: Bool = false
+
+    private static let compactFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let fullFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return f
+    }()
 
     var formatted: String {
+        "[\(Self.compactFormatter.string(from: time))] \(level) \(message)"
+    }
+
+    /// 写入日志文件 / 复制导出时使用的完整时间戳。
+    var fullFormatted: String {
+        "[\(Self.fullFormatter.string(from: time))] \(level)\(source.map { " [\($0)]" } ?? "") \(message)"
+    }
+
+    /// 解析由 fullFormatted 写出的一行历史日志。
+    static func parseHistory(_ raw: String) -> LogLine? {
+        let pattern = #"^\[([^\]]+)\]\s+([A-Z]+)(?:\s+\[([^\]]+)\])?\s+(.*)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(
+                in: raw,
+                range: NSRange(location: 0, length: raw.utf16.count)) else {
+            return nil
+        }
+        func group(_ index: Int) -> String? {
+            guard let range = Range(match.range(at: index), in: raw) else { return nil }
+            return String(raw[range])
+        }
+        guard let stamp = group(1),
+              let date = fullFormatter.date(from: stamp) else { return nil }
+        return LogLine(
+            time: date,
+            level: group(2) ?? "INFO",
+            message: group(4) ?? "",
+            source: group(3),
+            isHistory: true)
+    }
+}
+
+/// 日志文件写入器：把每条日志追加到当前会话文件，并负责导出/清理。
+/// 内存环形缓冲仍由 AppState 持有，这里只做落盘，避免额外的观察链路。
+final class LogWriter {
+    /// 日志目录最多保留的历史会话文件数。
+    private let maxFiles = 12
+
+    let directory: URL
+    let fileURL: URL
+    private let queue = DispatchQueue(label: "top.m7a.log.file", qos: .utility)
+    private var handle: FileHandle?
+    private let sessionStamp: String
+
+    init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory = docs.appendingPathComponent("logs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        return "[\(fmt.string(from: time))] \(level) \(message)"
+        fmt.dateFormat = "yyyyMMdd-HHmmss"
+        sessionStamp = fmt.string(from: Date())
+        fileURL = directory.appendingPathComponent("m7a-\(sessionStamp).log")
+        FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        handle = try? FileHandle(forWritingTo: fileURL)
+        rotateIfNeeded()
+    }
+
+    func append(_ line: LogLine) {
+        let text = line.fullFormatted + "\n"
+        queue.async { [weak self] in
+            guard let self, let data = text.data(using: .utf8) else { return }
+            self.handle?.write(data)
+        }
+    }
+
+    /// 清空当前会话文件（保留历史文件）。
+    func clearFile() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            try? self.handle?.close()
+            FileManager.default.createFile(atPath: self.fileURL.path, contents: nil)
+            self.handle = try? FileHandle(forWritingTo: self.fileURL)
+        }
+    }
+
+    /// 导出前把缓冲刷盘，并复制一份带时间戳的临时文件供系统分享。
+    func exportFile() throws -> URL {
+        queue.sync { try? handle?.synchronize() }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("m7a-logs-\(sessionStamp).log")
+        try? FileManager.default.removeItem(at: tmp)
+        try FileManager.default.copyItem(at: fileURL, to: tmp)
+        return tmp
+    }
+
+    /// 把启动早期（日志区尚未建立）的致命错误写入独立崩溃文件，
+    /// 下次启动可在 logs 目录找到。
+    static func appendCrash(_ message: String) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("logs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        let url = dir.appendingPathComponent("crash-\(fmt.string(from: Date())).log")
+        let body = "[\(fmt.string(from: Date()))] FATAL \(message)\n"
+        try? body.data(using: .utf8)?.write(to: url, options: .atomic)
+    }
+
+    private func rotateIfNeeded() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let fm = FileManager.default
+            let files = (try? fm.contentsOfDirectory(at: self.directory,
+                                                     includingPropertiesForKeys: [.creationDateKey])) ?? []
+            let logs = files.filter {
+                $0.lastPathComponent.hasPrefix("m7a-") && $0.pathExtension == "log"
+            }
+            .sorted {
+                let d0 = try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate
+                let d1 = try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate
+                return (d0 ?? .distantPast) > (d1 ?? .distantPast)
+            }
+            if logs.count > self.maxFiles {
+                for old in logs.suffix(logs.count - self.maxFiles) {
+                    try? fm.removeItem(at: old)
+                }
+            }
+        }
     }
 }
 

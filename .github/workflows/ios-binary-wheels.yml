@@ -1,0 +1,40 @@
+name: iOS native wheel builds
+
+on:
+  push:
+    paths:
+      - ".github/workflows/ios-binary-wheels.yml"
+      - "AutomationCore/scripts/build_ios_binary_wheel.sh"
+  workflow_dispatch:
+
+jobs:
+  build-wheel:
+    name: ${{ matrix.package }} ${{ matrix.version }} for iPhone
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: pyclipper
+            version: 1.4.0
+          - package: psutil
+            version: 7.2.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+      - name: Cross-compile CPython 3.14 arm64 iPhone wheel
+        run: |
+          set -o pipefail
+          bash AutomationCore/scripts/build_ios_binary_wheel.sh "${{ matrix.package }}" "${{ matrix.version }}" 2>&1 | tee "ios-${{ matrix.package }}-${{ matrix.version }}.log"
+      - name: Upload wheel and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ matrix.package }}-${{ matrix.version }}-cp314
+          path: |
+            .build/ios-binary-${{ matrix.package }}/dist/
+            ios-${{ matrix.package }}-${{ matrix.version }}.log
+          if-no-files-found: warn
+          retention-days: 14

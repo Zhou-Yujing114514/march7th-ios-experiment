@@ -313,8 +313,11 @@ struct TaskConfiguration: Codable, Equatable {
             for entry in friends {
                 guard let row = entry.arrayValue, row.count == 2,
                       let key = row[0].stringValue, !key.isEmpty,
-                      row[1].stringValue != nil, keys.insert(key).inserted else {
-                    throw CoreContractError.invalid("助战项必须是唯一的 [角色ID, 好友备注] 二元项")
+                      row[1].stringValue != nil else {
+                    throw CoreContractError.invalid("助战项必须是 [角色ID, 好友备注] 二元项")
+                }
+                if key != "None" && !keys.insert(key).inserted {
+                    throw CoreContractError.invalid("真实助战角色不能重复；None 空位可以重复")
                 }
             }
         }

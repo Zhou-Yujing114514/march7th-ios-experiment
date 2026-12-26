@@ -73,6 +73,12 @@ final class CoreContractTests: XCTestCase {
         var duplicateTeam = TaskConfiguration(contract: contract)
         duplicateTeam["forgottenhall_team1"] = .array([firstMember, firstMember])
         XCTAssertThrowsError(try duplicateTeam.validate(against: contract))
+        var duplicateSupport = TaskConfiguration(contract: contract)
+        duplicateSupport["borrow_friends"] = .array([
+            .array([.string("March7th"), .string("A")]),
+            .array([.string("March7th"), .string("B")]),
+        ])
+        XCTAssertThrowsError(try duplicateSupport.validate(against: contract))
     }
 
     func testOfficialSupportEntriesRemainValid() throws {

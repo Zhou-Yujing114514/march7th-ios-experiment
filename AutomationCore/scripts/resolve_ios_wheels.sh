@@ -19,16 +19,21 @@ xvenv --platform ios --arch arm64-iphoneos --cache "$CACHE" "$DEVICE"
 source "$DEVICE/bin/activate"
 export PIP_EXTRA_INDEX_URL="https://pypi.anaconda.org/beeware/simple"
 export PIP_ONLY_BINARY=":all:"
+IOS_PLATFORMS=(
+  --platform ios_15_0_arm64_iphoneos
+  --platform ios_14_0_arm64_iphoneos
+  --platform ios_13_0_arm64_iphoneos
+)
 
 # These versions have been checked against CPython 3.14 arm64_iphoneos wheels.
-python -m pip download --dest "$DIST/wheelhouse" --no-deps \
+python -m pip download "${IOS_PLATFORMS[@]}" --dest "$DIST/wheelhouse" --no-deps \
   "numpy==2.5.2.post1" \
   "Pillow==12.3.0" \
   "ncnn==1.0.20261020"
 
 # Pure-Python wheels. Native-only requirements are deliberately not resolved
 # through desktop wheels and are listed as missing in the generated manifest.
-python -m pip download --dest "$DIST/wheelhouse" --no-deps \
+python -m pip download "${IOS_PLATFORMS[@]}" --dest "$DIST/wheelhouse" --no-deps \
   "rapidocr==3.8.1" \
   "ruamel.yaml==0.19.1" \
   "requests==2.34.2" \
@@ -36,7 +41,7 @@ python -m pip download --dest "$DIST/wheelhouse" --no-deps \
   "tqdm" \
   "omegaconf!=2.2.1" \
   "colorlog"
-python -m pip download --dest "$DIST/wheelhouse" \
+python -m pip download "${IOS_PLATFORMS[@]}" --dest "$DIST/wheelhouse" \
   "requests==2.34.2" \
   "tqdm" \
   "omegaconf!=2.2.1" \

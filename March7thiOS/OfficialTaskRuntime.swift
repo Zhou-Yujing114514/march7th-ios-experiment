@@ -575,7 +575,8 @@ final class TaskCoordinator: ObservableObject {
         case .log(let level, let message):
             emitLog(level: level, category: .task, message: message, heading: false, timeMs: nil)
         case .pythonLog(let level, let channel, let message, let heading, let timeMs):
-            emitLog(level: level, category: channel == "DEVICE" ? .device : .task, message: message, heading: heading, timeMs: timeMs)
+            let isDiag = level.uppercased() == "DEBUG"
+            emitLog(level: level, category: (channel == "DEVICE" || isDiag) ? .device : .task, message: message, heading: heading, timeMs: timeMs)
         case .phase(let name):
             if let next = TaskPhase(pythonName: name) { phase = next }
         case .step(let name, let state, let detail):

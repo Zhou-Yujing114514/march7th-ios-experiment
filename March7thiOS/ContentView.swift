@@ -281,7 +281,7 @@ final class AppState: ObservableObject {
         lines.append("runtime_quarantined=\(official.runtimeQuarantined)")
         if !official.summary.isEmpty { lines.append("summary=\(official.summary)") }
         if let err = official.errorMessage { lines.append("last_error=\(err)") }
-        lines.append("core_settings_count=\(official.configuration.count)")
+        lines.append("core_settings_count=\(official.configuration.values.count)")
         return lines.joined(separator: "\n")
     }
 }
@@ -1270,7 +1270,7 @@ private enum LogFilter: String, CaseIterable {
     func matches(_ line: LogLine) -> Bool {
         switch self {
         case .all: return true
-        case .info: return line.level == .info || line.level == .debug
+        case .info: return line.level == .info
         case .warning: return line.level == .warning
         case .error: return line.level == .error
         }

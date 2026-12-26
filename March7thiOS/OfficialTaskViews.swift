@@ -244,7 +244,7 @@ struct OfficialTasksView: View {
             SectionLabel(text: "常用")
             PanelBox {
                 VStack(spacing: 0) {
-                    taskButtonRow(.routine, badges: routineBadges)
+                    taskButtonRow(.routine, badges: routineBadges())
                     divider
                     taskButtonRow(.main, badges: homeBadges(.main))
                     divider

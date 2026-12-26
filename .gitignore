@@ -7,3 +7,4 @@ Payload/
 *.xcresult
 __pycache__/
 *.py[cod]
+Frameworks/Python.xcframework/

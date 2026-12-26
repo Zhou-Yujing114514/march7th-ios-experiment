@@ -51,7 +51,8 @@ final class AppState: ObservableObject {
             let store = try TaskPersistentStore()
             let contract = try CoreContractBundle.load()
             let adapter = MobileWebCloudHostAdapter(host: host)
-            let runtime = EmbeddedPythonRuntime(host: adapter)
+            let runtime = EmbeddedPythonRuntime(host: adapter,
+                                                executable: CPythonExecutable(adapter: adapter))
             return TaskCoordinator(store: store, contract: contract, runtime: runtime) { [weak self] level, message in
                 self?.log(level, message)
             }

@@ -22,6 +22,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14.11"
+      - name: Cache iOS runtime downloads
+        uses: actions/cache@v4
+        with:
+          path: .build/ios-runtime/cache
+          key: ios-runtime-${{ hashFiles('AutomationCore/scripts/ios-requirements.txt') }}
+          restore-keys: |
+            ios-runtime-
       - name: Resolve iPhone wheels and Python XCFramework
         run: |
           set -o pipefail
@@ -34,5 +41,6 @@ jobs:
           path: |
             .build/ios-runtime/dist/
             ios-wheel-resolution.log
+            Frameworks/Python.xcframework
           if-no-files-found: warn
           retention-days: 14

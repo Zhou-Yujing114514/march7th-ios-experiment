@@ -14,8 +14,12 @@ TOOLS="$WORK/tools"
 DEVICE="$WORK/device"
 DIST="$WORK/dist"
 CACHE="$WORK/cache"
-rm -rf "$WORK"
-mkdir -p "$DIST/wheelhouse" "$CACHE"
+
+# The cache survives between runs on purpose: it holds the downloaded CPython
+# 3.14 iOS support package, which is the slowest single fetch here. Only the
+# per-run outputs are cleared.
+rm -rf "$TOOLS" "$DEVICE" "$DIST/wheelhouse" "$DIST/standin" "$DIST/Python.xcframework"
+mkdir -p "$DIST/wheelhouse" "$DIST/standin" "$CACHE"
 
 python3 -m venv "$TOOLS"
 source "$TOOLS/bin/activate"
@@ -122,7 +126,7 @@ manifest = {
         "Native wheels come from pypi.flet.dev (cp314 ios_13_0_arm64_iphoneos); nothing is cross-compiled here.",
         "psutil is a pure-Python stand-in: iOS cannot expose other processes, so only the current PID is visible.",
         "flet_libgeos and flet_libyaml ship as dependencies of shapely and PyYAML and must be embedded in the app bundle.",
-        "This artifact is a complete dependency set plus Python.xcframework; wiring them into the Xcode target is a separate step.",
+        "This artifact is a complete dependency set plus Python.xcframework; the Xcode target links it from Frameworks/Python.xcframework.",
     ],
 }
 (dist / "manifest.json").write_text(
@@ -134,3 +138,12 @@ print(json.dumps({
     "complete": True,
 }))
 PY
+
+# The Xcode target references Frameworks/Python.xcframework directly, so the
+# resolved framework has to land there. It stays out of git: it is a build
+# artifact and far too large to review.
+FRAMEWORKS="$ROOT/Frameworks"
+rm -rf "$FRAMEWORKS/Python.xcframework"
+mkdir -p "$FRAMEWORKS"
+cp -R "$DIST/Python.xcframework" "$FRAMEWORKS/Python.xcframework"
+echo "Python.xcframework staged at $FRAMEWORKS/Python.xcframework"

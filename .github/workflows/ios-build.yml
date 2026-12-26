@@ -35,6 +35,26 @@ jobs:
       - name: Run Swift core contract tests
         run: swift test
 
+      # The target compiles against Python.framework headers and links the
+      # xcframework, so the runtime has to exist before xcodebuild runs. xvenv
+      # builds a venv for the target interpreter version, hence 3.14 here rather
+      # than whatever 3.x resolves to.
+      - name: Set up Python 3.14 for the iOS runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+
+      - name: Cache iOS runtime downloads
+        uses: actions/cache@v4
+        with:
+          path: .build/ios-runtime/cache
+          key: ios-runtime-${{ hashFiles('AutomationCore/scripts/ios-requirements.txt') }}
+          restore-keys: |
+            ios-runtime-
+
+      - name: Resolve Python.xcframework and iOS wheels
+        run: bash AutomationCore/scripts/resolve_ios_wheels.sh
+
       - name: Xcode version and schemes
         run: |
           xcodebuild -version
@@ -71,4 +91,5 @@ jobs:
             march7th-ios-unsigned.sha256
             xcodebuild.log
             AutomationCore/contracts/*.json
+            .build/ios-runtime/dist/manifest.json
           retention-days: 30

@@ -21,10 +21,16 @@ fi
 # The slice directories inside Python.xcframework are an implementation detail
 # of the BeeWare support package and move between releases, so the compiler is
 # pointed at a stable copy this phase publishes instead of at a guessed path.
+PY_VERSION="3.14"
+XCF="${SRCROOT}/Frameworks/Python.xcframework"
 want="device"
-if [ "${PLATFORM_NAME:-iphoneos}" = "iphonesimulator" ]; then want="simulator"; fi
+expected_tag="iphoneos"
+if [ "${PLATFORM_NAME:-iphoneos}" = "iphonesimulator" ]; then
+  want="simulator"
+  expected_tag="iphonesimulator"
+fi
 slice=""
-for candidate in "${SRCROOT}"/Frameworks/Python.xcframework/*/Python.framework/Headers/Python.h; do
+for candidate in "${XCF}"/*/Python.framework/Headers/Python.h; do
   [ -f "$candidate" ] || continue
   case "$candidate" in
     *simulator*) [ "$want" = "simulator" ] || continue ;;
@@ -52,8 +58,6 @@ mkdir -p "${DEST}/Android/app/src/main/python" "${DEST}/ios" "${DEST}/assets" "$
 # device extensions under <slice>/lib-*/python3.14/lib-dynload. Xcode embeds
 # only Python.framework, so without this copy the app ships an interpreter
 # binary and no os.py at all, and PyConfig.home has nothing to point at.
-PY_VERSION="3.14"
-XCF="${SRCROOT}/Frameworks/Python.xcframework"
 STDLIB_SRC="${XCF}/lib/python${PY_VERSION}"
 if [ ! -f "${STDLIB_SRC}/os.py" ]; then
   echo "error: 标准库缺失：${STDLIB_SRC} 下没有 os.py（先运行 resolve_ios_wheels.sh）" >&2
@@ -72,13 +76,28 @@ done
 rm -rf "${HOME_DEST}"/config-"${PY_VERSION}"-*
 find "${HOME_DEST}" -name '*.a' -delete 2>/dev/null || true
 
-DYNLOAD="$(find "$(dirname "${slice}")" -maxdepth 4 -type d -path "*python${PY_VERSION}/lib-dynload" | head -1)"
+# Select by the Mach-O platform tag, not by directory name. The xcframework
+# contains both iphoneos and iphonesimulator slices; a wrong guess here copies
+# simulator .so files into a device IPA, which dyld rejects at launch.
+DYNLOAD=""
+while IFS= read -r candidate; do
+  if compgen -G "${candidate}/*.${expected_tag}.so" > /dev/null 2>&1; then
+    DYNLOAD="${candidate}"
+    break
+  fi
+done < <(find "${XCF}" -type d -path "*/python${PY_VERSION}/lib-dynload" 2>/dev/null)
 if [ -z "${DYNLOAD}" ]; then
-  echo "error: 找到标准库但没有找到 lib-dynload（$(dirname "${slice}") 下）" >&2
+  echo "error: 没有找到含 *.${expected_tag}.so 的 lib-dynload（${XCF}）" >&2
+  find "${XCF}" -maxdepth 5 -type d -name lib-dynload >&2 2>/dev/null || true
   exit 1
 fi
 cp -R "${DYNLOAD}" "${HOME_DEST}/lib-dynload"
-echo "stdlib: $(find "${HOME_DEST}" -name '*.py' | wc -l | tr -d ' ') 个模块，lib-dynload $(ls "${HOME_DEST}/lib-dynload" | wc -l | tr -d ' ') 个扩展"
+wrong_tag="$(find "${HOME_DEST}/lib-dynload" -type f -name '*.so' ! -name "*.${expected_tag}.so" | head -1)"
+if [ -n "${wrong_tag}" ]; then
+  echo "error: lib-dynload 中混入非 ${expected_tag} 扩展：${wrong_tag}" >&2
+  exit 1
+fi
+echo "stdlib: $(find "${HOME_DEST}" -name '*.py' | wc -l | tr -d ' ') 个模块，lib-dynload $(ls "${HOME_DEST}/lib-dynload" | wc -l | tr -d ' ') 个 ${expected_tag} 扩展，来源 ${DYNLOAD}"
 
 for name in module tasks utils 3rdparty; do
   if [ -d "${CORE}/${name}" ]; then

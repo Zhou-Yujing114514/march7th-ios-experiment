@@ -72,7 +72,7 @@
 		B30000000000000000000002 /* CPythonBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CPythonBridge.h; sourceTree = "<group>"; };
 		B30000000000000000000003 /* CPythonExecutable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPythonExecutable.swift; sourceTree = "<group>"; };
 		B30000000000000000000004 /* March7thiOS-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "March7thiOS-Bridging-Header.h"; sourceTree = "<group>"; };
-		B30000000000000000000005 /* Python.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Python.xcframework; path = "../Frameworks/Python.xcframework"; sourceTree = "<group>"; };
+		B30000000000000000000005 /* Python.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Python.xcframework; path = Python.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -162,6 +162,7 @@
 				B30000000000000000000005 /* Python.xcframework */,
 			);
 			name = Frameworks;
+			path = Frameworks;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000006 /* Products */ = {
@@ -179,10 +180,10 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1000000000000000000000C /* Build configuration list for PBXNativeTarget "March7thiOS" */;
 			buildPhases = (
+				A30000000000000000000002 /* Assemble Python core */,
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000008 /* Frameworks */,
 				A10000000000000000000009 /* Resources */,
-				A30000000000000000000002 /* Assemble Python core */,
 				A30000000000000000000001 /* Embed Frameworks */,
 			);
 			buildRules = (
@@ -265,7 +266,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n# Assembles everything the embedded interpreter needs at runtime into the app\n# bundle: the pinned official core, the iOS shim, the gameplay assets the core\n# actually reads, and the unpacked wheelhouse.\nCORE=\"${SRCROOT}/AutomationCore/upstream\"\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/March7thCore\"\n\nif [ ! -d \"${CORE}/module\" ]; then\n  echo \"error: 官方核心未初始化，请先执行 git submodule update --init --recursive AutomationCore/upstream\" >&2\n  exit 1\nfi\n\nrm -rf \"${DEST}\"\nmkdir -p \"${DEST}/Android/app/src/main/python\" \"${DEST}/ios\" \"${DEST}/assets\" \"${DEST}/site-packages\"\n\nfor name in module tasks utils 3rdparty; do\n  if [ -d \"${CORE}/${name}\" ]; then\n    cp -R \"${CORE}/${name}\" \"${DEST}/${name}\"\n  fi\ndone\ncp \"${CORE}/Android/app/src/main/python/android_task.py\" \"${DEST}/Android/app/src/main/python/android_task.py\"\ncp \"${SRCROOT}/AutomationCore/ios/ios_task.py\" \"${DEST}/ios/ios_task.py\"\n\n# Only the asset trees the core reads at runtime; binary/ and docs/ are desktop\n# only and would add tens of megabytes to the IPA for nothing.\nfor name in config model images locales touch_720 audio cloud agent; do\n  if [ -d \"${CORE}/assets/${name}\" ]; then\n    cp -R \"${CORE}/assets/${name}\" \"${DEST}/assets/${name}\"\n  fi\ndone\n\nWHEELS=\"${SRCROOT}/.build/ios-runtime/dist\"\nif compgen -G \"${WHEELS}/wheelhouse/*.whl\" > /dev/null 2>&1; then\n  for whl in \"${WHEELS}\"/wheelhouse/*.whl \"${WHEELS}\"/standin/*.whl; do\n    [ -f \"${whl}\" ] || continue\n    unzip -q -o \"${whl}\" -d \"${DEST}/site-packages\"\n  done\n  # Some wheels keep their payload under <name>.data/{purelib,platlib}; those\n  # files have to land at the site-packages root to be importable.\n  for data in \"${DEST}\"/site-packages/*.data; do\n    [ -d \"${data}\" ] || continue\n    for kind in purelib platlib; do\n      if [ -d \"${data}/${kind}\" ]; then\n        cp -R \"${data}/${kind}/.\" \"${DEST}/site-packages/\"\n      fi\n    done\n    rm -rf \"${data}\"\n  done\n  echo \"site-packages: $(find \"${DEST}/site-packages\" -maxdepth 1 -mindepth 1 | wc -l | tr -d ' ') entries\"\nelse\n  echo \"warning: 未找到 wheelhouse（先运行 AutomationCore/scripts/resolve_ios_wheels.sh），App 会以「运行库未打包」状态启动\" >&2\nfi\n";
+			shellScript = "set -euo pipefail\n# Assembles everything the embedded interpreter needs at runtime into the app\n# bundle: the pinned official core, the iOS shim, the gameplay assets the core\n# actually reads, and the unpacked wheelhouse.\nCORE=\"${SRCROOT}/AutomationCore/upstream\"\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/March7thCore\"\n\nif [ ! -d \"${CORE}/module\" ]; then\n  echo \"error: 官方核心未初始化，请先执行 git submodule update --init --recursive AutomationCore/upstream\" >&2\n  exit 1\nfi\n\n# The slice directories inside Python.xcframework are an implementation detail\n# of the BeeWare support package and move between releases, so the compiler is\n# pointed at a stable copy this phase publishes instead of at a guessed path.\nwant=\"device\"\nif [ \"${PLATFORM_NAME:-iphoneos}\" = \"iphonesimulator\" ]; then want=\"simulator\"; fi\nslice=\"\"\nfor candidate in \"${SRCROOT}\"/Frameworks/Python.xcframework/*/Python.framework/Headers/Python.h; do\n  [ -f \"$candidate\" ] || continue\n  case \"$candidate\" in\n    *simulator*) [ \"$want\" = \"simulator\" ] || continue ;;\n    *) [ \"$want\" = \"device\" ] || continue ;;\n  esac\n  slice=\"$(cd \"$(dirname \"$candidate\")/../../..\" && pwd)\"\n  break\ndone\nif [ -z \"$slice\" ]; then\n  echo \"error: Frameworks/Python.xcframework 缺少 ${want} 切片，请先运行 AutomationCore/scripts/resolve_ios_wheels.sh\" >&2\n  find \"${SRCROOT}/Frameworks/Python.xcframework\" -maxdepth 3 >&2 2>/dev/null || true\n  exit 1\nfi\nrm -rf \"${DERIVED_FILE_DIR}/PythonHeaders\" \"${DERIVED_FILE_DIR}/PythonSlice\"\nmkdir -p \"${DERIVED_FILE_DIR}/PythonHeaders\"\ncp -R \"${slice}/Python.framework/Headers/.\" \"${DERIVED_FILE_DIR}/PythonHeaders/\"\nln -s \"${slice}\" \"${DERIVED_FILE_DIR}/PythonSlice\"\necho \"python slice: $(basename \"$slice\")\"\n\nrm -rf \"${DEST}\"\nmkdir -p \"${DEST}/Android/app/src/main/python\" \"${DEST}/ios\" \"${DEST}/assets\" \"${DEST}/site-packages\"\n\nfor name in module tasks utils 3rdparty; do\n  if [ -d \"${CORE}/${name}\" ]; then\n    cp -R \"${CORE}/${name}\" \"${DEST}/${name}\"\n  fi\ndone\ncp \"${CORE}/Android/app/src/main/python/android_task.py\" \"${DEST}/Android/app/src/main/python/android_task.py\"\ncp \"${SRCROOT}/AutomationCore/ios/ios_task.py\" \"${DEST}/ios/ios_task.py\"\n\n# Only the asset trees the core reads at runtime; binary/ and docs/ are desktop\n# only and would add tens of megabytes to the IPA for nothing.\nfor name in config model images locales touch_720 audio cloud agent; do\n  if [ -d \"${CORE}/assets/${name}\" ]; then\n    cp -R \"${CORE}/assets/${name}\" \"${DEST}/assets/${name}\"\n  fi\ndone\n\nWHEELS=\"${SRCROOT}/.build/ios-runtime/dist\"\nif compgen -G \"${WHEELS}/wheelhouse/*.whl\" > /dev/null 2>&1; then\n  for whl in \"${WHEELS}\"/wheelhouse/*.whl \"${WHEELS}\"/standin/*.whl; do\n    [ -f \"${whl}\" ] || continue\n    unzip -q -o \"${whl}\" -d \"${DEST}/site-packages\"\n  done\n  # Some wheels keep their payload under <name>.data/{purelib,platlib}; those\n  # files have to land at the site-packages root to be importable.\n  for data in \"${DEST}\"/site-packages/*.data; do\n    [ -d \"${data}\" ] || continue\n    for kind in purelib platlib; do\n      if [ -d \"${data}/${kind}\" ]; then\n        cp -R \"${data}/${kind}/.\" \"${DEST}/site-packages/\"\n      fi\n    done\n    rm -rf \"${data}\"\n  done\n  echo \"site-packages: $(find \"${DEST}/site-packages\" -maxdepth 1 -mindepth 1 | wc -l | tr -d ' ') entries\"\nelse\n  echo \"warning: 未找到 wheelhouse（先运行 AutomationCore/scripts/resolve_ios_wheels.sh），App 会以「运行库未打包」状态启动\" >&2\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -346,16 +347,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_armv7",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_x86_64-simulator",
+					"$(DERIVED_FILE_DIR)/PythonSlice",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64/Python.framework/Headers",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_armv7/Python.framework/Headers",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_x86_64-simulator/Python.framework/Headers",
+					"$(DERIVED_FILE_DIR)/PythonHeaders",
 				);
 				INFOPLIST_FILE = March7thiOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -379,16 +376,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_armv7",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_x86_64-simulator",
+					"$(DERIVED_FILE_DIR)/PythonSlice",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64/Python.framework/Headers",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_armv7/Python.framework/Headers",
-					"$(SRCROOT)/Frameworks/Python.xcframework/ios-arm64_x86_64-simulator/Python.framework/Headers",
+					"$(DERIVED_FILE_DIR)/PythonHeaders",
 				);
 				INFOPLIST_FILE = March7thiOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

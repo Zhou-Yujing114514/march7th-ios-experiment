@@ -168,9 +168,16 @@ class IOSBridge:
 
 def _link_or_validate(source: Path, destination: Path):
     if destination.is_symlink():
-        if destination.resolve() != source.resolve():
+        if destination.resolve() == source.resolve():
+            return
+        # The app bundle path carries a per-install UUID, so every update moves
+        # the core and leaves the workspace pointing at a directory that no
+        # longer exists. A dangling link is therefore a stale link, not a
+        # conflict: rebuild it instead of refusing to start the task.
+        if not destination.exists():
+            destination.unlink()
+        else:
             raise RuntimeError(f"工作区链接指向其他核心：{destination}")
-        return
     if destination.exists():
         raise RuntimeError(f"工作区路径已被普通文件占用：{destination}")
     destination.symlink_to(source, target_is_directory=source.is_dir())

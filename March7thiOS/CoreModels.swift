@@ -313,8 +313,12 @@ struct TaskConfiguration: Codable, Equatable {
     }
 
     private func validateTeam(_ value: JSONValue?) throws {
-        guard let members = value?.arrayValue, members.count <= 4 else {
-            throw CoreContractError.invalid("挑战队伍最多 4 名角色")
+        guard let members = value?.arrayValue, (1...4).contains(members.count) else {
+            throw CoreContractError.invalid("挑战队伍必须包含 1…4 名角色")
+        }
+        let names = members.compactMap { $0.arrayValue?.first?.stringValue }
+        guard Set(names).count == members.count else {
+            throw CoreContractError.invalid("挑战队伍不能包含重复角色")
         }
         for member in members {
             guard let fields = member.arrayValue, fields.count == 2,

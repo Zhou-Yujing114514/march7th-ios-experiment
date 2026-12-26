@@ -18,6 +18,28 @@ m7a 安卓网页版（免授权）并不依赖 Shizuku / Root，也不依赖 And
 
 iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 ArrayBuffer）换成 WKWebView 的 `WKScriptMessageHandler`（仅支持 JSON 对象），因此抓帧统一走 JPEG dataUrl。
 
+## `feature/official-core` 分支当前状态
+
+该分支开始用**官方 Python 核心作为唯一正式任务算法来源**，不再用 Swift 状态机逐项复刻完整游戏任务。
+
+已完成并提交：
+
+- 官方 `moesnow/March7thAssistant` 以 submodule 锁定在 `v2026.12.25`（`bd4b3267625167b6f130785cdf5d028c3f0830e3`）；
+- 从官方 Kotlin/Python 源码生成并校验 108 项设置契约、14 个 `WEBVIEW_CLOUD` 任务及循环止损规则；
+- SwiftUI 正式任务列表、主要设置页、原子持久化、runID 隔离、进度时间戳、暂停/停止和停止超时隔离；
+- 13 方法移动云游戏宿主适配、原始 JPEG 抓帧通道，以及 `AutomationCore/ios/ios_task.py` 薄入口；
+- Python 契约与 iOS 入口回归测试，测试全部使用固定官方 revision。
+
+**当前尚不能运行正式任务。** App 会明确提示 `Python.xcframework 与 iOS 原生桥尚未打包`，不会把任务伪报为成功。CPython、OCR/OpenCV/推理框架的 iOS XCFramework、Python C API ↔ Swift 原生桥、完整依赖打包、Xcode 编译结论及真机游戏内验收仍未完成。差分宇宙、货币战争等入口和配置已接入，但不代表这些任务已经在 iPhone 上运行通过。
+
+运行本地 Python 回归测试（先完整初始化 submodule）：
+
+```bash
+git submodule update --init --recursive
+python3 AutomationCore/tests/test_contracts.py
+python3 -m unittest discover -s AutomationCore/tests -v
+```
+
 ## 编译与安装
 
 ### 方式一：GitHub 云构建（无需本地 Mac）
@@ -46,7 +68,7 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 
 界面仿照 m7a 安卓端：粉蓝渐变 Hero 卡 + 三月七立绘、实时画面卡（可折叠/调暗）、大号渐变主按钮、底部「首页 / 任务 / 日志 / 设置」四页签，配色与美术资源取自上游 `Theme.kt` 与 `drawable-nodpi`。
 
-## 已移植的 m7a 任务
+## 旧版 Swift 领奖调试流程
 
 | 任务 | 对应上游 | 实现要点 |
 |---|---|---|
@@ -93,9 +115,9 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 
 ## 已实现 / 未实现
 
-**已实现**：官方云游戏页加载与桌面 UA、1920×1080 viewport、bridge.js 注入与探测、DOM 键鼠/拖拽/滚轮输入、JPEG 抓帧、Vision OCR 文字识别、多尺度灰度模板匹配、红点检测、按钮置灰判定、界面导航、日常领奖全套任务、可编排流程引擎、仿安卓 UI、退出云游戏释放时长。
+**旧版调试层已实现**：官方云游戏页加载与桌面 UA、1920×1080 viewport、bridge.js 注入与探测、DOM 键鼠/拖拽/滚轮输入、JPEG 抓帧、Vision OCR 文字识别、多尺度灰度模板匹配、红点检测、按钮置灰判定、界面导航、日常领奖调试流程、可编排流程引擎、仿安卓 UI、退出云游戏释放时长。
 
-**未移植**：清体力（`tasks/power/`）、战斗与锄大地、周常（差分宇宙/货币战争/逐光捡金）、兑换码自动获取与输入、定时运行与消息推送。这些模块依赖更多模板与状态机，可继续按同一套 `ScreenNavigator` + `VisionHelper` 模式逐项迁移。
+**正式全量任务现状**：14 个官方任务契约和主要设置 UI 已接入，但必须等 CPython 原生运行时与官方依赖真正打包后，才能通过同一官方 `android_task.run(..., run_mode=WEBVIEW_CLOUD)` 执行。旧版 Swift 调试流程不再扩展为差分宇宙、货币战争等完整任务的第二套算法。
 
 ## 已知限制与风险
 

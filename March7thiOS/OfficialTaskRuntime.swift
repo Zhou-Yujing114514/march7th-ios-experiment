@@ -248,6 +248,7 @@ final class TaskCoordinator: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var cloudStage: String?
     @Published private(set) var cloudProgress: String?
+    @Published private(set) var runtimeQuarantined = false
     @Published var selectedTask: OfficialTask
     @Published var configuration: TaskConfiguration
 
@@ -257,6 +258,8 @@ final class TaskCoordinator: ObservableObject {
     private let onLog: (String, String) -> Void
     private var backgroundedAt: Date?
     private var runTask: Task<Void, Never>?
+    private var stopWatchdog: Task<Void, Never>?
+    private var unknownSettingKeys: Set<String> = []
 
     var isBusy: Bool { ![.idle, .succeeded, .stopped, .failed].contains(phase) }
     var isRunning: Bool { phase == .running || phase == .preparing || phase == .waitingForGame || phase == .paused }
@@ -284,6 +287,15 @@ final class TaskCoordinator: ObservableObject {
 
     func start() {
         guard !isBusy else { return }
+        guard !runtimeQuarantined else {
+            errorMessage = "上一轮任务停止超时，请重新启动应用后再运行"
+            return
+        }
+        guard unknownSettingKeys.isEmpty else {
+            phase = .failed
+            errorMessage = "存在未登记的设置键：\(unknownSettingKeys.sorted().joined(separator: ", "))；已阻止运行"
+            return
+        }
         errorMessage = nil
         do {
             let settings = try configuration.payloadData(against: contract.settings)
@@ -323,11 +335,17 @@ final class TaskCoordinator: ObservableObject {
     }
 
     func stop() {
-        guard let runID = activeRunID, isBusy else { return }
+        guard let runID = activeRunID, isBusy, phase != .stopping else { return }
         phase = .stopping
         runtime.requestStop()
         markRunningStepsStopped()
         onLog("WARN", "已请求停止任务 \(runID)，等待安全收尾")
+        stopWatchdog?.cancel()
+        stopWatchdog = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.stopTimedOut(runID)
+        }
     }
 
     func pause() {
@@ -360,17 +378,38 @@ final class TaskCoordinator: ObservableObject {
 
     func binding(for key: String) -> Binding<Bool> {
         Binding(get: { self.configuration[key]?.boolValue ?? false },
-                set: { self.configuration[key] = .bool($0); self.persistSettings() })
+                set: {
+                    guard self.isKnownSetting(key), self.configuration[key]?.boolValue != nil else {
+                        self.rejectUnknownSetting(key)
+                        return
+                    }
+                    self.configuration[key] = .bool($0)
+                    self.persistSettings()
+                })
     }
 
     func stringBinding(for key: String) -> Binding<String> {
         Binding(get: { self.configuration[key]?.stringValue ?? "" },
-                set: { self.configuration[key] = .string($0); self.persistSettings() })
+                set: {
+                    guard self.isKnownSetting(key), self.configuration[key]?.stringValue != nil else {
+                        self.rejectUnknownSetting(key)
+                        return
+                    }
+                    self.configuration[key] = .string($0)
+                    self.persistSettings()
+                })
     }
 
     func intBinding(for key: String, range: ClosedRange<Int>) -> Binding<Int> {
         Binding(get: { self.configuration[key]?.intValue ?? range.lowerBound },
-                set: { self.configuration[key] = .int(min(max($0, range.lowerBound), range.upperBound)); self.persistSettings() })
+                set: {
+                    guard self.isKnownSetting(key), self.configuration[key]?.intValue != nil else {
+                        self.rejectUnknownSetting(key)
+                        return
+                    }
+                    self.configuration[key] = .int(min(max($0, range.lowerBound), range.upperBound))
+                    self.persistSettings()
+                })
     }
 
     func intArrayBinding(for key: String, index: Int, range: ClosedRange<Int>) -> Binding<Int> {
@@ -378,7 +417,11 @@ final class TaskCoordinator: ObservableObject {
             guard let values = self.configuration[key]?.arrayValue, values.indices.contains(index) else { return range.lowerBound }
             return values[index].intValue ?? range.lowerBound
         }, set: { newValue in
-            guard var values = self.configuration[key]?.arrayValue, values.indices.contains(index) else { return }
+            guard self.isKnownSetting(key), var values = self.configuration[key]?.arrayValue,
+                  values.indices.contains(index) else {
+                self.rejectUnknownSetting(key)
+                return
+            }
             values[index] = .int(min(max(newValue, range.lowerBound), range.upperBound))
             self.configuration[key] = .array(values)
             self.persistSettings()
@@ -389,10 +432,25 @@ final class TaskCoordinator: ObservableObject {
         Binding(get: {
             self.configuration[key]?.arrayValue?.compactMap(\.stringValue).joined(separator: "\n") ?? ""
         }, set: {
+            guard self.isKnownSetting(key), self.configuration[key]?.arrayValue != nil else {
+                self.rejectUnknownSetting(key)
+                return
+            }
             let values = $0.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             self.configuration[key] = .array(values.map(JSONValue.string))
             self.persistSettings()
         })
+    }
+
+    private func isKnownSetting(_ key: String) -> Bool {
+        contract.settings.requiredKeys.contains(key)
+    }
+
+    private func rejectUnknownSetting(_ key: String) {
+        unknownSettingKeys.insert(key)
+        let message = "拒绝未登记或类型不符的设置键：\(key)"
+        errorMessage = message
+        onLog("ERROR", message)
     }
 
     private func persistSettings() {
@@ -444,7 +502,24 @@ final class TaskCoordinator: ObservableObject {
         catch { onLog("ERROR", "进度时间戳保存失败：\(error.localizedDescription)") }
     }
 
+    private func stopTimedOut(_ runID: String) {
+        guard activeRunID == runID else { return }
+        runtimeQuarantined = true
+        errorMessage = "停止超过 60 秒；已隔离当前运行时，请重新启动应用"
+        summary = errorMessage ?? summary
+        if var record = lastRecord, record.id == runID {
+            record.failure = "stop_timeout_quarantined"
+            record.summary = summary
+            lastRecord = record
+            persist(record)
+        }
+        onLog("ERROR", errorMessage ?? "停止超时")
+    }
+
     private func finish(result: OfficialRunResult, runID: String) {
+        stopWatchdog?.cancel()
+        stopWatchdog = nil
+        runtimeQuarantined = false
         guard activeRunID == runID, var record = lastRecord else { return }
         record.finishedAt = Date()
         record.result = result.code

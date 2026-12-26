@@ -98,6 +98,7 @@ final class AppState: ObservableObject {
     }
 
     var statusTitle: String {
+        if official.runtimeQuarantined { return "运行时已隔离 · 请重启应用" }
         if official.isBusy { return official.phase == .paused ? "任务已暂停" : "正在运行中" }
         if engine.isRunning { return "旧版领奖调试中" }
         if let error = official.errorMessage { return error }
@@ -330,6 +331,11 @@ struct ContentView: View {
 
     // MARK: - 底部大号渐变主按钮
 
+    private var primaryDisabled: Bool {
+        state.official.runtimeQuarantined ||
+            (!state.bridgeReady && !state.engine.isRunning && !state.official.isBusy)
+    }
+
     private var primaryAction: some View {
         VStack(spacing: 0) {
             Button {
@@ -341,7 +347,8 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Image(systemName: (state.engine.isRunning || state.official.isBusy) && state.official.phase != .paused
                           ? "stop.circle.fill" : "play.circle.fill").font(.title3)
-                    Text(state.engine.isRunning ? "停止旧版调试" :
+                    Text(state.official.runtimeQuarantined ? "请重启应用" :
+                            state.engine.isRunning ? "停止旧版调试" :
                             state.official.phase == .paused ? "继续任务" :
                             state.official.isBusy ? "停止" : "开始\(state.official.selectedTask.title)")
                         .font(.headline.weight(.bold))

@@ -65,6 +65,14 @@ final class CoreContractTests: XCTestCase {
         var badLevels = TaskConfiguration(contract: contract)
         badLevels["forgottenhall_level"] = .array([.int(8), .int(2)])
         XCTAssertThrowsError(try badLevels.validate(against: contract))
+        var emptyTeam = TaskConfiguration(contract: contract)
+        emptyTeam["forgottenhall_team1"] = .array([])
+        XCTAssertThrowsError(try emptyTeam.validate(against: contract))
+        let defaults = TaskConfiguration(contract: contract)
+        let firstMember = try XCTUnwrap(defaults["forgottenhall_team1"]?.arrayValue?.first)
+        var duplicateTeam = TaskConfiguration(contract: contract)
+        duplicateTeam["forgottenhall_team1"] = .array([firstMember, firstMember])
+        XCTAssertThrowsError(try duplicateTeam.validate(against: contract))
     }
 
     func testNullableOfficialSupportEntriesRemainValid() throws {

@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+UPSTREAM = ROOT / "AutomationCore" / "upstream"
+ENTRY = ROOT / "AutomationCore" / "ios" / "ios_task.py"
+spec = importlib.util.spec_from_file_location("ios_task_test", ENTRY)
+ios_task = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ios_task)
+
+
+class NativeHost:
+    def __init__(self): self.calls = []
+
+    def call_host(self, method, payload):
+        self.calls.append((method, json.loads(payload)))
+        return json.dumps({"ok": True})
+
+    def capture_host(self, payload):
+        self.calls.append(("captureFrame", json.loads(payload)))
+        return {"ok": True, "format": "jpeg", "width": 1920, "height": 1080,
+                "sourceWidth": 1920, "sourceHeight": 1080, "frameSeq": 7}, b"jpeg"
+
+
+class NativeBridge:
+    def __init__(self): self.events = []
+
+    def emit(self, event, payload):
+        self.events.append((event, json.loads(payload)))
+        return None
+
+
+class IOSEntryTests(unittest.TestCase):
+    def test_host_method_and_frame_shape(self):
+        native = NativeHost()
+        host = ios_task.IOSWebHost(native)
+        self.assertEqual(host.probePage(1234), '{"ok": true}')
+        result = host.captureFrame(cropLeft=0.1, cropWidth=0.5)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.bytes, b"jpeg")
+        self.assertEqual(result.frameSeq, 7)
+        self.assertEqual(native.calls[0], ("probePage", {"timeoutMs": 1234}))
+        self.assertEqual(native.calls[1][1]["cropWidth"], 0.5)
+
+    def test_workspace_is_idempotent_and_config_is_writable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "runtime"
+            ios_task.prepare_workspace(UPSTREAM, workspace)
+            config = workspace / "assets/config/config.example.yaml"
+            self.assertFalse(config.is_symlink())
+            self.assertTrue((workspace / "module").is_symlink())
+            config.write_text("user-owned-change", encoding="utf-8")
+            ios_task.prepare_workspace(UPSTREAM, workspace)
+            self.assertEqual(config.read_text(encoding="utf-8"), "user-owned-change")
+
+    def test_progress_and_pause_are_run_scoped(self):
+        native = NativeBridge()
+        bridge = ios_task.IOSBridge(native, "run-A")
+        bridge.reportProgress('{"weekly_divergent_timestamp": 123.5}')
+        self.assertEqual(native.events[-1][0], "progress")
+        self.assertEqual(native.events[-1][1]["runID"], "run-A")
+
+        class Pause:
+            stopped = False
+            def request_stop(self): self.stopped = True
+
+        pause = Pause()
+        bridge.registerPauseController(pause)
+        bridge.request_stop()
+        self.assertTrue(bridge.isCancelled())
+        self.assertTrue(pause.stopped)
+
+    def test_run_uses_official_webcloud_entry_and_mobile_controller(self):
+        calls = {}
+
+        class Official:
+            RUN_MODE_WEBVIEW_CLOUD = "WEBVIEW_CLOUD"
+
+            @staticmethod
+            def run(workdir, token, sdk, version, model, emulator, task, settings,
+                    panel, mute, language, bridge, **kwargs):
+                calls.update(workdir=workdir, task=task, settings=settings,
+                             language=language, platform=sys.platform, kwargs=kwargs)
+                return "success"
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ios_task, "load_official", return_value=Official), \
+             patch.object(sys, "platform", "ios"):
+            result = ios_task.run(UPSTREAM, Path(directory), "run-B", "DIVERGENT", "{}",
+                                  "zh_CN", NativeBridge(), NativeHost())
+            self.assertEqual(result, "success")
+            self.assertEqual(calls["task"], "DIVERGENT")
+            self.assertEqual(calls["platform"], "android")
+            self.assertEqual(calls["kwargs"]["run_mode"], "WEBVIEW_CLOUD")
+            self.assertIsInstance(calls["kwargs"]["web_host"], ios_task.IOSWebHost)
+            self.assertEqual(sys.platform, "ios")
+
+
+if __name__ == "__main__":
+    unittest.main()

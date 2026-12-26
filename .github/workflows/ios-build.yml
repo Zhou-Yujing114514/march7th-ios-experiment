@@ -4,10 +4,14 @@ on:
   push:
   workflow_dispatch:
 
+concurrency:
+  group: ios-cloud-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify-and-build:
     name: Contracts, tests and xcodebuild
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - name: Checkout with pinned automation core
@@ -58,6 +62,7 @@ jobs:
           ls -lh march7th-ios-unsigned.ipa
 
       - name: Upload build and verification evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: march7th-ios-unsigned

@@ -6,12 +6,12 @@ AutomationCore/upstream and are never translated into a second iOS implementatio
 from __future__ import annotations
 
 import json
-import logging
 import os
 from pathlib import Path
 import shutil
 import sys
 import threading
+import time
 import traceback
 
 
@@ -168,102 +168,6 @@ class IOSBridge:
         return callback
 
 
-class _ConsoleTee:
-    """按行把 stdout/stderr 转发到 iOS 日志区，同时透传到原始流。
-
-    覆盖 print、logging（经 StreamHandler 重定向）以及未捕获异常的
-    traceback。C 扩展直接写文件描述符的输出无法在此捕获。
-    """
-
-    def __init__(self, bridge, stream_name, original):
-        self._bridge = bridge
-        self._stream_name = stream_name
-        self._original = original
-        self._buffer = ""
-        self._lock = threading.Lock()
-
-    def write(self, text):
-        if not text:
-            return 0
-        with self._lock:
-            self._buffer += text
-            while "\n" in self._buffer:
-                line, self._buffer = self._buffer.split("\n", 1)
-                self._emit_line(line)
-        try:
-            self._original.write(text)
-        except Exception:
-            pass
-        return len(text)
-
-    def flush(self):
-        with self._lock:
-            if self._buffer:
-                self._emit_line(self._buffer)
-                self._buffer = ""
-        try:
-            self._original.flush()
-        except Exception:
-            pass
-
-    def _emit_line(self, line):
-        line = line.rstrip("\r")
-        if not line.strip():
-            return
-        level = "ERROR" if self._stream_name == "stderr" else "INFO"
-        try:
-            self._bridge._emit(
-                "console", level=level, text=line, stream=self._stream_name)
-        except Exception:
-            pass
-
-    def isatty(self):
-        try:
-            return self._original.isatty()
-        except Exception:
-            return False
-
-    def fileno(self):
-        return self._original.fileno()
-
-    def __getattr__(self, name):
-        # encoding / errors / closed 等属性透传给原始流。
-        return getattr(self._original, name)
-
-
-def _install_console_capture(bridge):
-    """替换 sys.stdout/stderr，并把已有 logging.StreamHandler 重定向到 tee。"""
-    orig_out, orig_err = sys.stdout, sys.stderr
-    tee_out = _ConsoleTee(bridge, "stdout", orig_out)
-    tee_err = _ConsoleTee(bridge, "stderr", orig_err)
-
-    restored = []
-    loggers = [logging.getLogger()]
-    for logger in list(logging.Logger.manager.loggerDict.values()):
-        if isinstance(logger, logging.Logger):
-            loggers.append(logger)
-    for logger in loggers:
-        for handler in list(logger.handlers):
-            if isinstance(handler, logging.StreamHandler):
-                restored.append((handler, handler.stream))
-                handler.stream = tee_err
-
-    sys.stdout = tee_out
-    sys.stderr = tee_err
-    return orig_out, orig_err, restored
-
-
-def _restore_console_capture(state):
-    orig_out, orig_err, restored = state
-    sys.stdout = orig_out
-    sys.stderr = orig_err
-    for handler, stream in restored:
-        try:
-            handler.stream = stream
-        except Exception:
-            pass
-
-
 def _link_or_validate(source: Path, destination: Path):
     if destination.is_symlink():
         if destination.resolve() == source.resolve():
@@ -330,7 +234,6 @@ def run(core_root, workspace, run_id, task, settings, language, native_bridge, n
     # CloudGameController/LocalGameController modules on iOS.
     if original_platform == "ios":
         sys.platform = "android"
-    console_state = _install_console_capture(bridge)
     try:
         return official.run(
             str(runtime_root), "", -1, "iOS", "iPhone", False,
@@ -340,14 +243,8 @@ def run(core_root, workspace, run_id, task, settings, language, native_bridge, n
             web_host=host,
         )
     except Exception:
-        # 未被官方内部吞掉的异常，把完整堆栈送进 iOS 日志区。
-        try:
-            bridge._emit(
-                "console", level="ERROR",
-                text=traceback.format_exc(), stream="stderr")
-        except Exception:
-            pass
+        # 与官方 _TaskLog 相同的五参数格式，走唯一 log 通道，不再单独截 stderr。
+        bridge.log(int(time.time() * 1000), "ERROR", "TASK", traceback.format_exc(), False)
         raise
     finally:
         sys.platform = original_platform
-        _restore_console_capture(console_state)

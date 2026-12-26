@@ -20,6 +20,8 @@
 		C1000000000000000000000B /* RewardTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* RewardTasks.swift */; };
 		C1000000000000000000000C /* Templates in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* Templates */; };
 		C10000000000000000000010 /* brand_logo.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* brand_logo.png */; };
+		D40000000000000000000001 /* christmas_dark.png in Resources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000003 /* christmas_dark.png */; };
+		D40000000000000000000002 /* christmas_light.png in Resources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000004 /* christmas_light.png */; };
 		C10000000000000000000011 /* chibi_wave.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* chibi_wave.png */; };
 		C10000000000000000000012 /* chibi_ok.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* chibi_ok.png */; };
 		C10000000000000000000013 /* chibi_typing.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* chibi_typing.png */; };
@@ -57,6 +59,8 @@
 		B1000000000000000000000C /* RewardTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardTasks.swift; sourceTree = "<group>"; };
 		B1000000000000000000000D /* Templates */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Templates; sourceTree = "<group>"; };
 		B10000000000000000000010 /* brand_logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = brand_logo.png; sourceTree = "<group>"; };
+		D40000000000000000000003 /* christmas_dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = christmas_dark.png; sourceTree = "<group>"; };
+		D40000000000000000000004 /* christmas_light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = christmas_light.png; sourceTree = "<group>"; };
 		B10000000000000000000011 /* chibi_wave.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_wave.png; sourceTree = "<group>"; };
 		B10000000000000000000012 /* chibi_ok.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_ok.png; sourceTree = "<group>"; };
 		B10000000000000000000013 /* chibi_typing.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_typing.png; sourceTree = "<group>"; };
@@ -151,6 +155,8 @@
 				B10000000000000000000009 /* ios_channel_adapter.js */,
 				B1000000000000000000000D /* Templates */,
 				B10000000000000000000010 /* brand_logo.png */,
+				D40000000000000000000003 /* christmas_dark.png */,
+				D40000000000000000000004 /* christmas_light.png */,
 				B10000000000000000000011 /* chibi_wave.png */,
 				B10000000000000000000012 /* chibi_ok.png */,
 				B10000000000000000000013 /* chibi_typing.png */,
@@ -244,6 +250,8 @@
 				C10000000000000000000009 /* ios_channel_adapter.js in Resources */,
 				C1000000000000000000000C /* Templates in Resources */,
 				C10000000000000000000010 /* brand_logo.png in Resources */,
+				D40000000000000000000001 /* christmas_dark.png in Resources */,
+				D40000000000000000000002 /* christmas_light.png in Resources */,
 				C10000000000000000000011 /* chibi_wave.png in Resources */,
 				C10000000000000000000012 /* chibi_ok.png in Resources */,
 				C10000000000000000000013 /* chibi_typing.png in Resources */,

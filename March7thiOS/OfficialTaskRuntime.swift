@@ -19,6 +19,7 @@ struct OfficialRunResult {
 
 enum OfficialRuntimeEvent {
     case log(level: String, message: String)
+    case pythonLog(level: String, channel: String, message: String, heading: Bool, timeMs: Double)
     case phase(String)
     case step(name: String, state: String, detail: String?)
     case progress([String: JSONValue])
@@ -273,6 +274,8 @@ final class TaskCoordinator: ObservableObject {
     let characterCatalog: CharacterCatalog
     private let store: TaskPersistentStore
     private let onLog: (String, String) -> Void
+    /// 完整日志回调：带类别、标题标记与原始时间戳。设置后优先于 onLog。
+    var onLogLine: ((LogLine) -> Void)?
     private var backgroundedAt: Date?
     private var runTask: Task<Void, Never>?
     private var stopWatchdog: Task<Void, Never>?
@@ -321,7 +324,7 @@ final class TaskCoordinator: ObservableObject {
             let runID = UUID().uuidString
             let record = RunRecord(id: runID, task: selectedTask, startedAt: Date(), finishedAt: nil,
                                    result: nil, summary: nil,
-                                   steps: [StepResult(name: selectedTask.stepName, status: .pending, detail: nil)],
+                                   steps: Self.plannedSteps(for: selectedTask, configuration: configuration),
                                    failure: nil, coreRevision: contract.settings.upstreamRevision, interrupted: false)
             activeRunID = runID
             phase = .preparing
@@ -348,7 +351,7 @@ final class TaskCoordinator: ObservableObject {
             UIApplication.shared.isIdleTimerDisabled = false
             phase = .failed
             errorMessage = error.localizedDescription
-            onLog("ERROR", error.localizedDescription)
+            logApp("ERROR", error.localizedDescription)
         }
     }
 
@@ -357,7 +360,7 @@ final class TaskCoordinator: ObservableObject {
         phase = .stopping
         runtime.requestStop()
         markRunningStepsStopped()
-        onLog("WARN", "已请求停止任务 \(runID)，等待安全收尾")
+        logApp("WARN", "已请求停止任务 \(runID)，等待安全收尾")
         stopWatchdog?.cancel()
         stopWatchdog = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -558,27 +561,31 @@ final class TaskCoordinator: ObservableObject {
         unknownSettingKeys.insert(key)
         let message = "拒绝未登记或类型不符的设置键：\(key)"
         errorMessage = message
-        onLog("ERROR", message)
+        logApp("ERROR", message)
     }
 
     private func persistSettings() {
         do { try store.save(configuration: configuration, selected: selectedTask, against: contract.settings) }
-        catch { errorMessage = error.localizedDescription; onLog("ERROR", error.localizedDescription) }
+        catch { errorMessage = error.localizedDescription; logApp("ERROR", error.localizedDescription) }
     }
 
     private func receive(_ event: OfficialRuntimeEvent, runID: String) {
         guard activeRunID == runID, var record = lastRecord, record.id == runID else { return }
         switch event {
-        case .log(let level, let message): onLog(level, message)
+        case .log(let level, let message):
+            emitLog(level: level, category: .task, message: message, heading: false, timeMs: nil)
+        case .pythonLog(let level, let channel, let message, let heading, let timeMs):
+            emitLog(level: level, category: channel == "DEVICE" ? .device : .task, message: message, heading: heading, timeMs: timeMs)
         case .phase(let name):
             if let next = TaskPhase(pythonName: name) { phase = next }
         case .step(let name, let state, let detail):
+            let canonical = Self.canonicalStepName(name)
             let status = StepStatus(pythonName: state)
-            if let index = record.steps.firstIndex(where: { $0.name == name }) {
+            if let index = record.steps.firstIndex(where: { Self.canonicalStepName($0.name) == canonical }) {
                 record.steps[index].status = status
                 record.steps[index].detail = detail
             } else {
-                record.steps.append(StepResult(name: name, status: status, detail: detail))
+                record.steps.append(StepResult(name: canonical, status: status, detail: detail))
             }
         case .progress(let values):
             for key in contract.settings.progressKeys {
@@ -600,14 +607,80 @@ final class TaskCoordinator: ObservableObject {
         persist(record)
     }
 
+    /// 步骤状态变化走步骤明细展示，不再刷进运行日志；其余宿主级提示归入 APP 类。
+    private func logApp(_ level: String, _ message: String) {
+        emitLog(level: level, category: .app, message: message, heading: false, timeMs: nil)
+    }
+
+    private func emitLog(level: String, category: LogCategory, message: String, heading: Bool, timeMs: Double?) {
+        let parsed = LogLevel.parse(level)
+        if parsed == .error { errorMessage = message }
+        let time = timeMs.map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? Date()
+        let line = LogLine(time: time, level: parsed, category: category, message: message, heading: heading)
+        if let onLogLine {
+            onLogLine(line)
+        } else {
+            self.onLog(level, message)
+        }
+    }
+
+    static func canonicalStepName(_ name: String) -> String {
+        switch name {
+        case "货币战争积分奖励": return "货币战争"
+        case "差分宇宙积分奖励": return "差分宇宙"
+        default: return name
+        }
+    }
+
+    /// 与 android_task.py 的 _run_webcloud_composite 步骤顺序一致。是否到期由核心决定，
+    /// 未入列的步骤保持 pending（界面显示「没有执行」），不再把整轮误判成失败。
+    static func plannedSteps(for task: OfficialTask, configuration: TaskConfiguration) -> [StepResult] {
+        func flag(_ key: String) -> Bool { configuration[key]?.boolValue ?? false }
+        guard task == .routine || task == .main else {
+            return [StepResult(name: task.stepName, status: .pending, detail: nil)]
+        }
+        var names: [String] = []
+        let powerEnable = flag("power_enable")
+        let rewardEnable = flag("reward_enable")
+        let dailyEnable = flag("daily_enable")
+        if rewardEnable && flag("reward_redemption_code_enable") { names.append("兑换码") }
+        if powerEnable && flag("break_down_level_four_relicset") { names.append("每周遗器清理") }
+        if powerEnable && flag("build_target_enable") { names.append("培养目标") }
+        let doubleEnabled = flag("activity_enable") && (flag("activity_gardenofplenty_enable")
+            || flag("activity_realmofthestrange_enable")
+            || flag("activity_planarfissure_enable"))
+        if powerEnable || doubleEnabled { names.append("查询支援实训") }
+        let anyActivity = flag("activity_enable") && (flag("activity_dailycheckin_enable")
+            || flag("activity_gardenofplenty_enable")
+            || flag("activity_realmofthestrange_enable")
+            || flag("activity_planarfissure_enable"))
+        if anyActivity { names.append("活动") }
+        if powerEnable && flag("echo_of_war_enable") { names.append("历战余响") }
+        if powerEnable { names.append("清体力") }
+        if task == .main {
+            if flag("asset_manager_enable") && flag("asset_self_molding_resin_enable") { names.append("合成自塑尘脂") }
+            if flag("asset_manager_enable") && (flag("asset_ember_special_pass_enable")
+                || flag("asset_ember_regular_pass_enable")
+                || flag("asset_ember_tracks_of_destiny_enable")) { names.append("余烬兑换") }
+            if flag("currencywars_enable") { names.append("货币战争") }
+            if flag("weekly_divergent_enable") { names.append("差分宇宙") }
+            if flag("forgottenhall_enable") { names.append("混沌回忆") }
+            if flag("purefiction_enable") { names.append("虚构叙事") }
+            if flag("apocalyptic_enable") { names.append("末日幻影") }
+        }
+        if rewardEnable { names.append("日常领奖") }
+        if dailyEnable || (rewardEnable && flag("reward_quest_enable")) { names.append("每日实训") }
+        return names.map { StepResult(name: $0, status: .pending, detail: nil) }
+    }
+
     private func persist(_ record: RunRecord) {
         do { try store.saveRecord(record) }
-        catch { onLog("ERROR", "运行记录保存失败：\(error.localizedDescription)") }
+        catch { logApp("ERROR", "运行记录保存失败：\(error.localizedDescription)") }
     }
 
     private func persistTimestamps() {
         do { try store.saveTimestamps(timestamps) }
-        catch { onLog("ERROR", "进度时间戳保存失败：\(error.localizedDescription)") }
+        catch { logApp("ERROR", "进度时间戳保存失败：\(error.localizedDescription)") }
     }
 
     private func stopTimedOut(_ runID: String) {
@@ -621,7 +694,7 @@ final class TaskCoordinator: ObservableObject {
             lastRecord = record
             persist(record)
         }
-        onLog("ERROR", errorMessage ?? "停止超时")
+        logApp("ERROR", errorMessage ?? "停止超时")
     }
 
     private func finish(result: OfficialRunResult, runID: String) {
@@ -633,15 +706,13 @@ final class TaskCoordinator: ObservableObject {
         record.result = result.code
         record.summary = result.summary
         summary = result.summary
-        if result.code == "success" && record.steps.allSatisfy({ $0.status == .done || $0.status == .disabled }) {
+        if result.code == "success" {
+            // 与官方一致：信任核心返回的结果码。未到期未入列的周常步骤保持未执行，不再误判失败。
+            record.steps = record.steps.map {
+                if $0.status == .running { return StepResult(name: $0.name, status: .done, detail: $0.detail) }
+                return $0
+            }
             phase = .succeeded
-        } else if result.code == "success" {
-            phase = .failed
-            record.result = "missing_step_result"
-            record.failure = "missing_step_result"
-            record.summary = "核心返回成功，但存在未给出终态的步骤；已按失败处理"
-            summary = record.summary ?? result.summary
-            errorMessage = record.summary
         } else if result.code == "stopped" || contract.tasks.handoffs[result.code] != nil {
             phase = .stopped
             record.steps = record.steps.map { $0.status == .running || $0.status == .pending ?

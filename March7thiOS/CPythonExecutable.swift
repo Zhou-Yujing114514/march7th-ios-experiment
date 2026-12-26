@@ -459,22 +459,16 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
 
         switch name {
         case "log":
-            // [timestampMs, level, channel, message, isTitle]
             let level = (args.count > 1 ? args[1] as? String : nil) ?? "INFO"
             let message = (args.count > 3 ? args[3] as? String : nil) ?? ""
-            event = .log(level: level, message: message)
-        case "console":
-            // Python stdout/stderr 逐行转发：print、logging、未捕获 traceback。
-            // payload: { level, text, stream }
-            let level = (body["level"] as? String) ?? "INFO"
-            let text = (body["text"] as? String) ?? ""
-            event = .log(level: level, message: text)
-        case "phase":
-            event = .phase(body["name"] as? String ?? "UNKNOWN")
-        case "step":
-            event = .step(name: body["name"] as? String ?? "",
-                          state: body["state"] as? String ?? "",
-                          detail: body["detail"] as? String)
+            if message.isEmpty {
+                event = nil
+            } else {
+                let channel = (args.count > 2 ? args[2] as? String : nil) ?? "TASK"
+                let heading = (args.count > 4 ? args[4] as? Bool : nil) ?? false
+                let timeMs = (args.first as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
+                event = .pythonLog(level: level, channel: channel, message: message, heading: heading, timeMs: timeMs)
+            }
         case "progress":
             let values = body["values"] as? [String: Any] ?? [:]
             event = .progress(values.compactMapValues(Self.jsonValue))

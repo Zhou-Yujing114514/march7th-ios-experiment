@@ -12,6 +12,7 @@
 import SwiftUI
 
 struct TeamEditorView: View {
+    @Environment(\.m7Palette) private var theme
     @ObservedObject var coordinator: TaskCoordinator
     /// Settings key, for example "forgottenhall_team1".
     let teamKey: String
@@ -67,8 +68,8 @@ struct TeamEditorView: View {
                 Text("\(index + 1)")
                     .font(.caption.weight(.bold))
                     .frame(width: 20, height: 20)
-                    .background(M7Theme.primary.opacity(0.15), in: Circle())
-                    .foregroundStyle(M7Theme.primary)
+                    .background(theme.primary.opacity(0.15), in: Circle())
+                    .foregroundStyle(theme.primary)
                 Text(coordinator.characterCatalog.displayName(member.key))
                     .font(.subheadline.weight(.semibold))
                 Spacer()
@@ -91,7 +92,7 @@ struct TeamEditorView: View {
             Stepper(value: techniqueBinding(index: index), in: TeamMember.techniqueRange) {
                 Text(techniqueLabel(member.technique))
                     .font(.caption)
-                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                    .foregroundStyle(theme.onSurfaceVariant)
             }
         }
         .padding(.vertical, 2)
@@ -141,6 +142,7 @@ struct TeamEditorView: View {
 /// disabled, because the validator rejects duplicates and an unusable row only
 /// invites a failed edit.
 struct CharacterPickerView: View {
+    @Environment(\.m7Palette) private var theme
     let catalog: CharacterCatalog
     let excluded: Set<String>
     let onPick: (CharacterCatalog.Character) -> Void
@@ -172,7 +174,7 @@ struct CharacterPickerView: View {
                                 Spacer()
                                 Text(character.id)
                                     .font(.caption2)
-                                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                                    .foregroundStyle(theme.onSurfaceVariant)
                             }
                         }
                     }
@@ -195,11 +197,11 @@ struct CharacterPickerView: View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.largeTitle)
-                .foregroundStyle(M7Theme.onSurfaceVariant)
+                .foregroundStyle(theme.onSurfaceVariant)
             Text(title).font(.subheadline.weight(.semibold))
             Text(detail)
                 .font(.caption)
-                .foregroundStyle(M7Theme.onSurfaceVariant)
+                .foregroundStyle(theme.onSurfaceVariant)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
         }

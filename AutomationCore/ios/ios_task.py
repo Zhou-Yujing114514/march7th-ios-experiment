@@ -189,7 +189,12 @@ def prepare_workspace(core_root: Path, workspace: Path):
     workspace = workspace.resolve()
     workspace.mkdir(parents=True, exist_ok=True)
     for name in ("module", "tasks", "utils", "tools"):
-        _link_or_validate(core_root / name, workspace / name)
+        # tools/ is optional: the pinned upstream revision keeps its helper
+        # scripts elsewhere, and linking a missing source would leave a dangling
+        # entry in the workspace that looks like a real dependency.
+        source = core_root / name
+        if source.exists():
+            _link_or_validate(source, workspace / name)
 
     assets = workspace / "assets"
     assets.mkdir(exist_ok=True)

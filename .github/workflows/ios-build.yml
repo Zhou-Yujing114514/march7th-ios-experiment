@@ -54,10 +54,12 @@ jobs:
   verify-and-build:
     name: Swift tests and xcodebuild
     needs: verify-contracts
-    # Push builds use floating macos-latest; workflow_dispatch can override the
-    # label when one GitHub-hosted macOS pool stops allocating runners. Notice
-    # this is about GitHub Actions cloud macOS runners, not local Xcode.
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label != '') && inputs.runner_label || 'macos-latest' }}
+    # 注意：这里说的是 GitHub Actions 云端 macOS runner，不是本地 Xcode。
+    # 实测 GitHub 云端 ARM64 macOS 池（macos-latest 即 macos-26-arm64，以及 macos-15 / macos-14）
+    # 分配排队超过 15 分钟也不给机器、随后被平台取消；而 macos-15-intel 池 25 秒内就分配成功。
+    # xcodebuild -sdk iphoneos 在 Intel Mac 上同样交叉编译出 arm64 真机包，产物架构不受影响。
+    # workflow_dispatch 可通过 inputs.runner_label 临时指定其它池子排查。
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label != '') && inputs.runner_label || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - name: Record runner boot
@@ -130,15 +132,14 @@ jobs:
             .build/ios-runtime/dist/manifest.json
           retention-days: 30
 
-  # Cloud runner failover: if the primary macOS job never started a runner
-  # (queued and cancelled by GitHub before running a single step), retry on an
-  # independent macOS pool. If a runner DID start and compilation failed
-  # (outputs.booted == '1'), never rerun a failing build on another pool.
+  # Cloud runner failover: only when the primary macOS job result is `cancelled`
+  # (GitHub Actions cloud runner never started and got cancelled after queueing).
+  # Real compile failures produce result == 'failure' and must NOT retry on a second pool.
   verify-and-build-fallback:
     name: Swift tests and xcodebuild (fallback pool)
     needs: [verify-contracts, verify-and-build]
-    if: ${{ always() && !cancelled() && needs.verify-contracts.result == 'success' && needs.verify-and-build.result != 'success' && needs.verify-and-build.outputs.booted != '1' }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label == 'macos-15') && 'macos-14' || 'macos-15' }}
+    if: ${{ always() && !cancelled() && needs.verify-contracts.result == 'success' && needs.verify-and-build.result == 'cancelled' }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label == 'macos-15') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - name: Checkout with pinned automation core

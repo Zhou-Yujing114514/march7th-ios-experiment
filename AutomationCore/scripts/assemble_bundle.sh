@@ -79,20 +79,27 @@ find "${HOME_DEST}" -name '*.a' -delete 2>/dev/null || true
 # Select by the Mach-O platform tag, not by directory name. The xcframework
 # contains both iphoneos and iphonesimulator slices; a wrong guess here copies
 # simulator .so files into a device IPA, which dyld rejects at launch.
+# EXT_SUFFIX on BeeWare iOS is `.cpython-314-iphoneos.so`: the platform tag is
+# separated from the Python version by a hyphen (`-iphoneos.so`), NOT a dot.
+# Doubao wrote `*.iphoneos.so`, which matched nothing at all. Search the
+# selected slice first so simulator lib-dynload is never picked by accident.
 DYNLOAD=""
 while IFS= read -r candidate; do
-  if compgen -G "${candidate}/*.${expected_tag}.so" > /dev/null 2>&1; then
+  if compgen -G "${candidate}/*-${expected_tag}.so" > /dev/null 2>&1; then
     DYNLOAD="${candidate}"
     break
   fi
-done < <(find "${XCF}" -type d -path "*/python${PY_VERSION}/lib-dynload" 2>/dev/null)
+done < <(
+  find "${slice}" -type d -path "*/python${PY_VERSION}/lib-dynload" 2>/dev/null
+  find "${XCF}" -type d -path "*/python${PY_VERSION}/lib-dynload" 2>/dev/null
+)
 if [ -z "${DYNLOAD}" ]; then
-  echo "error: 没有找到含 *.${expected_tag}.so 的 lib-dynload（${XCF}）" >&2
-  find "${XCF}" -maxdepth 5 -type d -name lib-dynload >&2 2>/dev/null || true
+  echo "error: 没有找到含 *-${expected_tag}.so 的 lib-dynload（${XCF}）" >&2
+  find "${XCF}" -type d -name lib-dynload >&2 2>/dev/null || true
   exit 1
 fi
 cp -R "${DYNLOAD}" "${HOME_DEST}/lib-dynload"
-wrong_tag="$(find "${HOME_DEST}/lib-dynload" -type f -name '*.so' ! -name "*.${expected_tag}.so" | head -1)"
+wrong_tag="$(find "${HOME_DEST}/lib-dynload" -type f -name '*.so' ! -name "*-${expected_tag}.so" | head -1)"
 if [ -n "${wrong_tag}" ]; then
   echo "error: lib-dynload 中混入非 ${expected_tag} 扩展：${wrong_tag}" >&2
   exit 1

@@ -59,9 +59,9 @@ struct CharacterCatalog {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .empty
         }
-        let entries = object.compactMap { key, value -> Character? in
-            guard let name = value as? String, !key.isEmpty, !name.isEmpty else { return nil }
-            return Character(id: key, name: name)
+        let entries = object.compactMap { pair -> Character? in
+            guard let name = pair.value as? String, !pair.key.isEmpty, !name.isEmpty else { return nil }
+            return Character(id: pair.key, name: name)
         }
         return CharacterCatalog(characters: entries)
     }

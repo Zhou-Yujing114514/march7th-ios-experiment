@@ -51,6 +51,21 @@ struct OfficialTaskConfigView: View {
             toggle("日常领奖", key: "reward_enable")
             toggle("实训中使用一次合成", key: "daily_material_enable")
             toggle("实训中完成一次拟造花萼", key: "daily_memory_one_enable")
+            instancePicker
+            picker("副本使用第几队", key: "instance_team_number",
+                   options: (1...12).map { ("第 \($0) 队", String($0)) })
+            rewardGroup
+            activityGroup
+            echoOfWarGroup
+            assetGroup
+            DisclosureGroup("其他") {
+                VStack(spacing: 8) {
+                    toggle("自动战斗检测", key: "auto_battle_detect_enable")
+                    picker("每周清理遗器背包", key: "weekly_relic_cleanup_day_of_week", intOptions: weekdays)
+                }
+                .padding(.top, 8)
+            }
+            .tint(M7Theme.primary)
         case .daily:
             toggle("启用每日实训", key: "daily_enable")
             toggle("使用一次合成", key: "daily_material_enable")
@@ -70,6 +85,7 @@ struct OfficialTaskConfigView: View {
                 .padding(6)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(M7Theme.outlineVariant))
         case .currencyWars, .currencyWarsLoop:
+            presetRow
             toggle("启用货币战争", key: "currencywars_enable")
             toggle("周期积分与每周奖励", key: "currencywars_bonus_enable")
             toggle("速刷模式", key: "currencywars_fast_mode")
@@ -187,6 +203,107 @@ struct OfficialTaskConfigView: View {
         }
     }
 
+    private var weekdays: [(String, Int)] {
+        [("周一", 1), ("周二", 2), ("周三", 3), ("周四", 4), ("周五", 5), ("周六", 6), ("周日", 7)]
+    }
+
+    /// Which calyx the power task farms. The names are the exact keys the core
+    /// matches on, so they are used as both label and value.
+    private var instancePicker: some View {
+        picker("刷取类型", key: "instance_type", options: [
+            ("拟造花萼（金）", "拟造花萼（金）"), ("拟造花萼（赤）", "拟造花萼（赤）"),
+            ("凝滞虚影", "凝滞虚影"), ("侵蚀隧洞", "侵蚀隧洞"),
+            ("历战余响", "历战余响"), ("饰品提取", "饰品提取"),
+        ])
+    }
+
+    private var rewardGroup: some View {
+        DisclosureGroup("领取内容") {
+            VStack(spacing: 8) {
+                toggle("每日实训奖励", key: "reward_quest_enable")
+                toggle("短信奖励", key: "reward_message_enable")
+                toggle("无名勋礼奖励", key: "reward_srpass_enable")
+                toggle("成就奖励", key: "reward_achievement_enable")
+            }
+            .padding(.top, 8)
+        }
+        .tint(M7Theme.primary)
+    }
+
+    private var activityGroup: some View {
+        DisclosureGroup("活动") {
+            VStack(spacing: 8) {
+                toggle("每日签到", key: "activity_dailycheckin_enable")
+                toggle("拟造花萼活动", key: "activity_gardenofplenty_enable")
+                picker("拟造花萼活动副本", key: "activity_gardenofplenty_instance_type", options: [
+                    ("拟造花萼（金）", "拟造花萼（金）"), ("拟造花萼（赤）", "拟造花萼（赤）"),
+                ])
+                toggle("位面分裂", key: "activity_planarfissure_enable")
+                toggle("异界", key: "activity_realmofthestrange_enable")
+            }
+            .padding(.top, 8)
+        }
+        .tint(M7Theme.primary)
+    }
+
+    private var echoOfWarGroup: some View {
+        DisclosureGroup("历战余响") {
+            VStack(spacing: 8) {
+                toggle("体力优先完成 3 次历战余响", key: "echo_of_war_enable")
+                picker("从星期几开始", key: "echo_of_war_start_day_of_week", intOptions: weekdays)
+            }
+            .padding(.top, 8)
+        }
+        .tint(M7Theme.primary)
+    }
+
+    private var assetGroup: some View {
+        DisclosureGroup("合成与兑换") {
+            VStack(spacing: 8) {
+                toggle("资产管理", key: "asset_manager_enable")
+                toggle("余烬兑换「星轨通票」", key: "asset_ember_regular_pass_enable")
+                toggle("余烬兑换「星轨专票」", key: "asset_ember_special_pass_enable")
+                toggle("余烬兑换「命运的足迹」", key: "asset_ember_tracks_of_destiny_enable")
+                toggle("合成自塑尘脂", key: "asset_self_molding_resin_enable")
+            }
+            .padding(.top, 8)
+        }
+        .tint(M7Theme.primary)
+    }
+
+    /// The three starting points Android offers. Applying one is a single bulk
+    /// write, because type, difficulty, strategy and fast mode only make sense
+    /// as a combination and a half-applied set would fail validation.
+    private var presetRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ForEach(CurrencyWarsPreset.allCases) { preset in
+                    let active = preset.matches(coordinator.configuration)
+                    Button {
+                        coordinator.setValues(preset.values)
+                    } label: {
+                        Text(preset.title)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity)
+                            .background(active ? M7Theme.primary : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8)
+                                .stroke(active ? Color.clear : M7Theme.outlineVariant))
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(CurrencyWarsPreset.allCases.first { $0.matches(coordinator.configuration) }?.detail
+                 ?? "当前是自定义组合；改动下面任一项都会离开预设")
+                .font(.caption2)
+                .foregroundStyle(M7Theme.onSurfaceVariant)
+        }
+    }
+
     /// One row that opens the team editor and previews the current line-up, so a
     /// team never has to be opened just to see who is in it.
     private func teamButton(key: String, title: String) -> some View {
@@ -227,6 +344,15 @@ struct OfficialTaskConfigView: View {
             }
         }
     }
+
+    private func picker(_ title: String, key: String, intOptions: [(String, Int)]) -> some View {
+        Picker(title, selection: coordinator.intBinding(for: key,
+                                                        range: intOptions.first!.1...intOptions.last!.1)) {
+            ForEach(intOptions.indices, id: \.self) { index in
+                Text(intOptions[index].0).tag(intOptions[index].1)
+            }
+        }
+    }
 }
 
 /// Identifies which team a sheet is editing. The id is the settings key so two
@@ -234,4 +360,52 @@ struct OfficialTaskConfigView: View {
 private struct TeamSelection: Identifiable {
     let id: String
     let title: String
+}
+
+/// The three currency-wars starting points Android offers (CurrencyWarsPreset
+/// in ui/TaskPages.kt). Each is a complete combination, not a single field.
+enum CurrencyWarsPreset: String, CaseIterable, Identifiable {
+    case weekly, promotion, rank
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .weekly: return "每周速刷"
+        case .promotion: return "打到晋升上限"
+        case .rank: return "冲分"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .weekly: return "超频 · 最低难度 · 默认阵容 · 速刷：只求每周积分"
+        case .promotion: return "超频 · 打到晋升上限 · 大黑塔高频：稳拿职级奖励"
+        case .rank: return "常规 · 最高难度 · 大黑塔高频：冲积分榜"
+        }
+    }
+
+    var values: [String: JSONValue] {
+        switch self {
+        case .weekly:
+            return ["currencywars_type": .string("overclock"),
+                    "currencywars_rank_difficulty": .string("lowest"),
+                    "currencywars_strategy": .string("default"),
+                    "currencywars_fast_mode": .bool(true)]
+        case .promotion:
+            return ["currencywars_type": .string("overclock"),
+                    "currencywars_rank_difficulty": .string("promotion_cap"),
+                    "currencywars_strategy": .string("s2_anaxa_high"),
+                    "currencywars_fast_mode": .bool(false)]
+        case .rank:
+            return ["currencywars_type": .string("normal"),
+                    "currencywars_rank_difficulty": .string("highest"),
+                    "currencywars_strategy": .string("s2_anaxa_high"),
+                    "currencywars_fast_mode": .bool(false)]
+        }
+    }
+
+    func matches(_ configuration: TaskConfiguration) -> Bool {
+        values.allSatisfy { pair in configuration[pair.key] == pair.value }
+    }
 }

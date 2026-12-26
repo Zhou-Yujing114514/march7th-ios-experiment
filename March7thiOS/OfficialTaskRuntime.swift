@@ -533,6 +533,23 @@ final class TaskCoordinator: ObservableObject {
         persistSettings()
     }
 
+    // MARK: Bulk edits
+
+    /// Apply several settings at once, used by the currency-wars presets where
+    /// type, difficulty, strategy and fast mode only make sense together. One
+    /// save at the end keeps the store from writing four times and from
+    /// validating a half-applied combination.
+    func setValues(_ values: [String: JSONValue]) {
+        for (key, value) in values {
+            guard isKnownSetting(key), configuration[key] != nil else {
+                rejectUnknownSetting(key)
+                continue
+            }
+            configuration[key] = value
+        }
+        persistSettings()
+    }
+
     private func isKnownSetting(_ key: String) -> Bool {
         contract.settings.requiredKeys.contains(key)
     }

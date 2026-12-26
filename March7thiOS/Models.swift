@@ -93,6 +93,7 @@ struct CloudFrame {
 
 /// 可编排的任务步骤：与 m7a 的「流程编排」思路对应。
 enum TaskStep: Codable, Identifiable {
+    case runTask(String)
     case clickEnter
     case selectQueue(Bool)
     case dismissOverlays
@@ -110,6 +111,7 @@ enum TaskStep: Codable, Identifiable {
 
     var id: String {
         switch self {
+        case .runTask(let name): return "runTask_\(name)_\(UUID().uuidString)"
         case .clickEnter: return "clickEnter_\(UUID().uuidString)"
         case .selectQueue(let paid): return "selectQueue_\(paid)_\(UUID().uuidString)"
         case .dismissOverlays: return "dismissOverlays_\(UUID().uuidString)"
@@ -129,6 +131,7 @@ enum TaskStep: Codable, Identifiable {
 
     var label: String {
         switch self {
+        case .runTask(let name): return "执行任务 \(name)"
         case .clickEnter: return "点击开始进入游戏"
         case .selectQueue(let paid): return "选择排队队列（\(paid ? "星云币优先" : "免费优先")）"
         case .dismissOverlays: return "关闭弹窗与引导"

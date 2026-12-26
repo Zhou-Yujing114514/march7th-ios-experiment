@@ -36,17 +36,25 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 ## 使用步骤
 
 1. 默认打开「登录页（竖屏）」，用官服米哈游通行证登录一次（Cookie 由 WKWebView 持久化）；
-2. 切换到「游戏页（电脑 1920×1080）」，等待状态条显示 **bridge 已就绪**；
-3. 点「探测」确认 `entryState` / 登录状态，点「抓帧」查看画面识别是否正常；
-4. 选择流程点「开始」。运行时需**留在 App 内、保持亮屏**（iOS 切后台会挂起 WKWebView）。
+2. 在「设置 → 用哪个游戏」切到「游戏页（电脑 1920×1080）」，等待首页 Hero 卡显示 **就绪 · 准备就绪**；
+3. 「任务」页可直接点「日常领奖」或任意单项领奖，首页底部大按钮默认跑日常领奖；
+4. 运行时需**留在 App 内、保持亮屏**（iOS 切后台会挂起 WKWebView）。
 
-## 内置流程
+界面仿照 m7a 安卓端：粉蓝渐变 Hero 卡 + 三月七立绘、实时画面卡（可折叠/调暗）、大号渐变主按钮、底部「首页 / 任务 / 日志 / 设置」四页签，配色与美术资源取自上游 `Theme.kt` 与 `drawable-nodpi`。
 
-| 流程 | 说明 |
-|---|---|
-| 进入云游戏（关闭引导/开始/排队） | `dismissOverlays` → `clickEnter` → `selectQueue` → 等待 `game_running` |
-| 领取奖励（OCR 示例） | 等待游戏就绪 → Vision OCR 找「领取」并点击 |
-| 日常基础骨架 | 等待就绪 + 关闭弹窗，供自行补充步骤 |
+## 已移植的 m7a 任务
+
+| 任务 | 对应上游 | 实现要点 |
+|---|---|---|
+| 日常领奖（汇总） | `tasks/reward/__init__.py` | 依次执行下列全部领奖项，单项失败不中断 |
+| 委托奖励 | `tasks/reward/dispatch.py` | 委托面板 OCR「领取奖励」+ 到账弹窗确认 |
+| 邮件奖励 | `tasks/reward/mail.py` | 邮件红点检测、模板/OCR 找「全部领取」、置灰按钮颜色判定 |
+| 支援礼盒 / 无名勋礼 / 成就 / 短信 | `assist.py` / `srpass.py` / `achievement.py` / `message.py` | 更多菜单红点、一键领取模板、到账确认 |
+| 每日实训 | `tasks/reward/quest.py` | 实训卡片领取（最多 12 次）、档位礼盒、活跃度 OCR |
+| 界面导航 | `module/screen/screen.py` + `screens.json` | ESC 返回手机菜单、menu → guide2 / dispatch / mail / visa / pass / achievement / redemption |
+| 流程与调试 | `tasks/base/task_steps.py` | `dismissOverlays` / `clickEnter` / `selectQueue` / `waitState` / 抓帧与 OCR 编排 |
+
+迁移了上游 101 个领奖/导航模板图片到 `Resources/Templates/`（保留原目录结构）。
 
 ## 自定义流程
 
@@ -81,9 +89,9 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 
 ## 已实现 / 未实现
 
-**已实现**：官方云游戏页加载与桌面 UA、1920×1080 viewport、bridge.js 注入与探测、DOM 键鼠/拖拽/滚轮输入、JPEG 抓帧、Vision OCR 文字识别、灰度模板匹配、可编排流程引擎、SwiftUI 控制与日志界面、退出云游戏释放时长。
+**已实现**：官方云游戏页加载与桌面 UA、1920×1080 viewport、bridge.js 注入与探测、DOM 键鼠/拖拽/滚轮输入、JPEG 抓帧、Vision OCR 文字识别、多尺度灰度模板匹配、红点检测、按钮置灰判定、界面导航、日常领奖全套任务、可编排流程引擎、仿安卓 UI、退出云游戏释放时长。
 
-**未移植**：m7a 的完整任务库（清体力、每日实训、差分宇宙、货币战争、锄大地、兑换码等）及其模板图片/OCR 配置。这部分需要继续从上游 `tasks/` 与 `assets/` 迁移，工作量大，本工程先验证「iOS 端能否驱动云游戏」这一核心命题。
+**未移植**：清体力（`tasks/power/`）、战斗与锄大地、周常（差分宇宙/货币战争/逐光捡金）、兑换码自动获取与输入、定时运行与消息推送。这些模块依赖更多模板与状态机，可继续按同一套 `ScreenNavigator` + `VisionHelper` 模式逐项迁移。
 
 ## 已知限制与风险
 

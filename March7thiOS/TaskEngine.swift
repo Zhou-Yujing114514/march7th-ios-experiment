@@ -11,6 +11,7 @@ struct TaskFlow: Identifiable, Codable {
 @MainActor
 final class TaskEngine: ObservableObject {
     let host: WebCloudHost
+    let rewards: RewardTasks
 
     @Published var isRunning = false
     @Published var currentStep = ""
@@ -22,6 +23,9 @@ final class TaskEngine: ObservableObject {
 
     init(host: WebCloudHost) {
         self.host = host
+        self.rewards = RewardTasks(host: host)
+        self.rewards.onLog = { [weak self] msg in self?.onLog?("INFO", msg) }
+        self.rewards.nav.onLog = { [weak self] msg in self?.onLog?("INFO", msg) }
     }
 
     private func log(_ message: String, _ level: String = "INFO") {
@@ -86,6 +90,9 @@ final class TaskEngine: ObservableObject {
 
     private func execute(_ step: TaskStep) async throws {
         switch step {
+        case .runTask(let name):
+            await runNamedTask(name)
+
         case .clickEnter:
             _ = try await host.clickEnter()
             try await Task.sleep(nanoseconds: 600_000_000)
@@ -166,9 +173,36 @@ final class TaskEngine: ObservableObject {
         return nil
     }
 
+    /// 分发已移植的 m7a 任务（对应 tasks/reward/ 各模块）
+    func runNamedTask(_ name: String) async {
+        switch name {
+        case "daily_rewards": await rewards.collectAll()
+        case "training": _ = await rewards.collectTraining()
+        case "dispatch": _ = await rewards.collectDispatch()
+        case "mail": _ = await rewards.collectMail()
+        case "assist": _ = await rewards.collectAssist()
+        case "srpass": _ = await rewards.collectSRPass()
+        case "achievement": _ = await rewards.collectAchievement()
+        case "message": _ = await rewards.collectMessage()
+        default: log("未知任务：\(name)", "WARN")
+        }
+    }
+
     // MARK: - 内置流程
 
     static let builtinFlows: [TaskFlow] = [
+        TaskFlow(id: "daily_rewards", name: "日常领奖（委托/邮件/实训等）", steps: [
+            .runTask("daily_rewards")
+        ]),
+        TaskFlow(id: "training", name: "每日实训领奖", steps: [
+            .runTask("training")
+        ]),
+        TaskFlow(id: "dispatch", name: "委托奖励", steps: [.runTask("dispatch")]),
+        TaskFlow(id: "mail", name: "邮件奖励", steps: [.runTask("mail")]),
+        TaskFlow(id: "assist", name: "支援礼盒", steps: [.runTask("assist")]),
+        TaskFlow(id: "srpass", name: "无名勋礼", steps: [.runTask("srpass")]),
+        TaskFlow(id: "achievement", name: "成就奖励", steps: [.runTask("achievement")]),
+        TaskFlow(id: "message", name: "短信奖励", steps: [.runTask("message")]),
         TaskFlow(id: "enter_game", name: "进入云游戏（关闭引导/开始/排队）", steps: [
             .dismissOverlays,
             .clickEnter,
@@ -180,11 +214,6 @@ final class TaskEngine: ObservableObject {
             .clickText("领取", timeoutMs: 15_000),
             .wait(ms: 800),
             .clickText("领取", timeoutMs: 8_000),
-            .releaseAll
-        ]),
-        TaskFlow(id: "daily_basic", name: "日常基础骨架（自行补充步骤）", steps: [
-            .waitState("game_running", timeoutMs: 180_000),
-            .dismissOverlays,
             .releaseAll
         ])
     ]

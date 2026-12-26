@@ -16,6 +16,17 @@
 		C10000000000000000000007 /* TaskEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* TaskEngine.swift */; };
 		C10000000000000000000008 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* bridge.js */; };
 		C10000000000000000000009 /* ios_channel_adapter.js in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* ios_channel_adapter.js */; };
+		C1000000000000000000000A /* ScreenNavigator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000B /* ScreenNavigator.swift */; };
+		C1000000000000000000000B /* RewardTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* RewardTasks.swift */; };
+		C1000000000000000000000C /* Templates in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* Templates */; };
+		C10000000000000000000010 /* brand_logo.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* brand_logo.png */; };
+		C10000000000000000000011 /* chibi_wave.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* chibi_wave.png */; };
+		C10000000000000000000012 /* chibi_ok.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* chibi_ok.png */; };
+		C10000000000000000000013 /* chibi_typing.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* chibi_typing.png */; };
+		C10000000000000000000014 /* chibi_dizzy.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* chibi_dizzy.png */; };
+		C10000000000000000000015 /* chibi_lost.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* chibi_lost.png */; };
+		C10000000000000000000016 /* overview_ok.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* overview_ok.png */; };
+		C10000000000000000000017 /* evernight_logo.png in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* evernight_logo.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +41,17 @@
 		B10000000000000000000008 /* bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = bridge.js; sourceTree = "<group>"; };
 		B10000000000000000000009 /* ios_channel_adapter.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ios_channel_adapter.js; sourceTree = "<group>"; };
 		B1000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B1000000000000000000000B /* ScreenNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenNavigator.swift; sourceTree = "<group>"; };
+		B1000000000000000000000C /* RewardTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardTasks.swift; sourceTree = "<group>"; };
+		B1000000000000000000000D /* Templates */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Templates; sourceTree = "<group>"; };
+		B10000000000000000000010 /* brand_logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = brand_logo.png; sourceTree = "<group>"; };
+		B10000000000000000000011 /* chibi_wave.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_wave.png; sourceTree = "<group>"; };
+		B10000000000000000000012 /* chibi_ok.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_ok.png; sourceTree = "<group>"; };
+		B10000000000000000000013 /* chibi_typing.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_typing.png; sourceTree = "<group>"; };
+		B10000000000000000000014 /* chibi_dizzy.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_dizzy.png; sourceTree = "<group>"; };
+		B10000000000000000000015 /* chibi_lost.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = chibi_lost.png; sourceTree = "<group>"; };
+		B10000000000000000000016 /* overview_ok.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = overview_ok.png; sourceTree = "<group>"; };
+		B10000000000000000000017 /* evernight_logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = evernight_logo.png; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +83,8 @@
 				B10000000000000000000005 /* WebCloudHost.swift */,
 				B10000000000000000000006 /* VisionHelper.swift */,
 				B10000000000000000000007 /* TaskEngine.swift */,
+				B1000000000000000000000B /* ScreenNavigator.swift */,
+				B1000000000000000000000C /* RewardTasks.swift */,
 				A10000000000000000000005 /* Resources */,
 				B1000000000000000000000A /* Info.plist */,
 			);
@@ -72,6 +96,15 @@
 			children = (
 				B10000000000000000000008 /* bridge.js */,
 				B10000000000000000000009 /* ios_channel_adapter.js */,
+				B1000000000000000000000D /* Templates */,
+				B10000000000000000000010 /* brand_logo.png */,
+				B10000000000000000000011 /* chibi_wave.png */,
+				B10000000000000000000012 /* chibi_ok.png */,
+				B10000000000000000000013 /* chibi_typing.png */,
+				B10000000000000000000014 /* chibi_dizzy.png */,
+				B10000000000000000000015 /* chibi_lost.png */,
+				B10000000000000000000016 /* overview_ok.png */,
+				B10000000000000000000017 /* evernight_logo.png */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -145,6 +178,15 @@
 			files = (
 				C10000000000000000000008 /* bridge.js in Resources */,
 				C10000000000000000000009 /* ios_channel_adapter.js in Resources */,
+				C1000000000000000000000C /* Templates in Resources */,
+				C10000000000000000000010 /* brand_logo.png in Resources */,
+				C10000000000000000000011 /* chibi_wave.png in Resources */,
+				C10000000000000000000012 /* chibi_ok.png in Resources */,
+				C10000000000000000000013 /* chibi_typing.png in Resources */,
+				C10000000000000000000014 /* chibi_dizzy.png in Resources */,
+				C10000000000000000000015 /* chibi_lost.png in Resources */,
+				C10000000000000000000016 /* overview_ok.png in Resources */,
+				C10000000000000000000017 /* evernight_logo.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -162,6 +204,8 @@
 				C10000000000000000000005 /* WebCloudHost.swift in Sources */,
 				C10000000000000000000006 /* VisionHelper.swift in Sources */,
 				C10000000000000000000007 /* TaskEngine.swift in Sources */,
+				C1000000000000000000000A /* ScreenNavigator.swift in Sources */,
+				C1000000000000000000000B /* RewardTasks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

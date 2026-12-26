@@ -2,6 +2,46 @@ import SwiftUI
 import UIKit
 import WebKit
 
+// MARK: - 配色取自 m7a 安卓端 Theme.kt
+
+enum M7Theme {
+    static let bg = Color(red: 1.0, green: 0.973, blue: 0.980)            // #FFF8FA
+    static let card = Color.white
+    static let primary = Color(red: 0.788, green: 0.227, blue: 0.463)     // #C93A76
+    static let primaryEnd = Color(red: 0.722, green: 0.200, blue: 0.420)  // #B8336B
+    static let secondary = Color(red: 0.180, green: 0.420, blue: 0.761)   // #2E6BC2
+    static let onSurface = Color(red: 0.133, green: 0.102, blue: 0.118)   // #221A1E
+    static let onSurfaceVariant = Color(red: 0.353, green: 0.278, blue: 0.310)
+    static let surfaceVariant = Color(red: 0.965, green: 0.882, blue: 0.910)
+    static let outlineVariant = Color(red: 0.937, green: 0.851, blue: 0.878)
+    static let heroStart = Color(red: 1.0, green: 0.878, blue: 0.922)     // #FFE0EB
+    static let heroEnd = Color(red: 0.886, green: 0.929, blue: 1.0)       // #E2EDFF
+    static let success = Color(red: 0.118, green: 0.482, blue: 0.294)
+    static let successContainer = Color(red: 0.835, green: 0.953, blue: 0.878)
+}
+
+enum M7Tab: String, CaseIterable {
+    case home, tasks, logs, settings
+
+    var title: String {
+        switch self {
+        case .home: return "首页"
+        case .tasks: return "任务"
+        case .logs: return "日志"
+        case .settings: return "设置"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .home: return "house.fill"
+        case .tasks: return "list.bullet.rectangle.portrait.fill"
+        case .logs: return "doc.text.fill"
+        case .settings: return "gearshape.fill"
+        }
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     let host = WebCloudHost()
@@ -10,20 +50,17 @@ final class AppState: ObservableObject {
     @Published var logs: [LogLine] = []
     @Published var bridgeReady = false
     @Published var mode: CloudMode = .loginPortrait
-    @Published var selectedFlowID: String = "enter_game"
+    @Published var tab: M7Tab = .home
+    @Published var webExpanded = true
+    @Published var dimmed = false
+    @Published var selectedFlowID: String = "daily_rewards"
     let flows = FlowLoader.load()
 
     init() {
-        host.onLog = { [weak self] level, message in
-            self?.log(level, message)
-        }
-        host.onBridgeStateChanged = { [weak self] ready in
-            self?.bridgeReady = ready
-        }
-        engine.onLog = { [weak self] level, message in
-            self?.log(level, message)
-        }
-        log("INFO", "iOS 网页版宿主已启动，请先登录官服云·星穹铁道")
+        host.onLog = { [weak self] level, message in self?.log(level, message) }
+        host.onBridgeStateChanged = { [weak self] ready in self?.bridgeReady = ready }
+        engine.onLog = { [weak self] level, message in self?.log(level, message) }
+        log("INFO", "iOS 实验版已启动，请先在登录页登录官服云·星穹铁道")
     }
 
     func log(_ level: String, _ message: String) {
@@ -39,12 +76,36 @@ final class AppState: ObservableObject {
             host.loadGame()
         }
     }
+
+    func runFlow(id: String) {
+        guard let flow = flows.first(where: { $0.id == id }) else { return }
+        selectedFlowID = id
+        tab = .home
+        Task { await engine.run(flow: flow) }
+    }
+
+    var statusTitle: String {
+        if engine.isRunning { return "正在运行中" }
+        if !bridgeReady { return "等待云游戏就绪" }
+        return "就绪 · 准备就绪"
+    }
+
+    var statusDetail: String {
+        if engine.isRunning { return engine.currentStep }
+        if !bridgeReady { return "登录官服云·星穹铁道后切到电脑模式" }
+        return engine.lastProbe == "未探测" ? "bridge.js 已连接，可以开始任务" : engine.lastProbe
+    }
+
+    var mascot: String {
+        if engine.isRunning { return "chibi_typing" }
+        if bridgeReady { return "chibi_ok" }
+        return "chibi_wave"
+    }
 }
 
 @MainActor
 struct CloudWebView: UIViewRepresentable {
     let webView: WKWebView
-
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
@@ -54,136 +115,463 @@ struct ContentView: View {
     @StateObject private var state = AppState()
 
     var body: some View {
-        NavigationView {
+        ZStack {
+            M7Theme.bg.ignoresSafeArea()
+
             VStack(spacing: 0) {
-                // 模式切换
-                Picker("视口模式", selection: Binding(
-                    get: { state.mode },
-                    set: { state.switchMode($0) }
-                )) {
-                    ForEach(CloudMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                topBar
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 14) {
+                        if state.tab == .home {
+                            heroCard
+                            livePanel
+                            stepCard
+                        } else if state.tab == .tasks {
+                            tasksView
+                        } else if state.tab == .logs {
+                            logsView
+                        } else {
+                            settingsView
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 16)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
 
-                // 状态条
-                HStack {
-                    Label(state.bridgeReady ? "bridge 已就绪" : "等待页面加载",
-                          systemImage: state.bridgeReady ? "checkmark.circle.fill" : "clock")
+                if state.tab == .home {
+                    primaryAction
+                }
+                tabBar
+            }
+        }
+    }
+
+    // MARK: - 顶部品牌栏
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Image("brand_logo")
+                .resizable()
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("三月七小助手")
+                    .font(.headline)
+                    .foregroundStyle(M7Theme.onSurface)
+                Text("日常交给三月七，开拓留给你")
+                    .font(.caption2)
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+            }
+            Spacer()
+            Circle()
+                .fill(state.bridgeReady ? M7Theme.success : M7Theme.primary.opacity(0.45))
+                .frame(width: 9, height: 9)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(M7Theme.bg)
+    }
+
+    // MARK: - Hero 卡片（仿安卓首页渐变 + 立绘）
+
+    private var heroCard: some View {
+        ZStack(alignment: .leading) {
+            LinearGradient(colors: [M7Theme.heroStart, M7Theme.heroEnd],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            HStack(alignment: .center, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(state.statusTitle)
+                        .font(.title3.bold())
+                        .foregroundStyle(M7Theme.onSurface)
+                    Text(state.statusDetail)
                         .font(.caption)
-                        .foregroundStyle(state.bridgeReady ? .green : .secondary)
-                    Spacer()
-                    Text(state.engine.lastProbe)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .foregroundStyle(M7Theme.onSurfaceVariant)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        Image(systemName: state.bridgeReady ? "checkmark.circle.fill" : "clock.fill")
+                            .font(.caption2)
+                        Text(state.mode == .game1080 ? "电脑模式 1920×1080" : "登录页")
+                            .font(.caption2.weight(.medium))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.75))
+                    .clipShape(Capsule())
+                    .foregroundStyle(state.bridgeReady ? M7Theme.success : M7Theme.primary)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                Spacer(minLength: 0)
+                Image(state.mascot)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 112, height: 152)
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 4)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(height: 176)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .shadow(color: M7Theme.primary.opacity(0.08), radius: 10, y: 4)
+    }
 
-                // 主 WebView 画面（运行时需保持亮屏、留在前台）
-                CloudWebView(webView: state.host.webView)
-                    .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
-                    .background(Color.black)
-                    .overlay(alignment: .topTrailing) {
-                        if let frame = state.engine.lastFrame {
-                            Image(uiImage: frame)
-                                .resizable()
-                                .frame(width: 96, height: 54)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.4)))
-                                .padding(8)
-                                .onTapGesture {
-                                    state.engine.lastFrame = nil
-                                }
-                        }
-                    }
+    // MARK: - 云游戏实时画面（WKWebView 常驻，避免切页销毁）
 
-                Divider()
-
-                // 快捷操作
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        Button("探测") { Task { await state.engine.probeOnce() } }
-                        Button("抓帧") { Task { await state.engine.captureOnce() } }
-                        Button("进游戏") { state.switchMode(.game1080) }
-                        Button("重载") { state.host.reload() }
-                        Button("退出云游戏") { Task { await state.host.exitCloudGame() } }
-                        Button("清空登录", role: .destructive) {
-                            Task { await state.host.clearLoginData() }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+    private var livePanel: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("游戏画面", systemImage: "gamecontroller.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(M7Theme.onSurface)
+                Spacer()
+                Button { state.webExpanded.toggle() } label: {
+                    Image(systemName: state.webExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(M7Theme.onSurfaceVariant)
                 }
+                Button { state.dimmed.toggle() } label: {
+                    Image(systemName: state.dimmed ? "sun.max.fill" : "moon.fill")
+                        .font(.caption)
+                        .foregroundStyle(M7Theme.onSurfaceVariant)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
 
-                Divider()
-
-                // 流程选择
-                HStack {
-                    Picker("流程", selection: $state.selectedFlowID) {
-                        ForEach(state.flows) { flow in
-                            Text(flow.name).tag(flow.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-
-                    if state.engine.isRunning {
-                        Button("停止", role: .destructive) { state.engine.stop() }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button("开始") {
-                            guard let flow = state.flows.first(where: { $0.id == state.selectedFlowID }) else { return }
-                            Task { await state.engine.run(flow: flow) }
-                        }
-                        .buttonStyle(.borderedProminent)
+            CloudWebView(webView: state.host.webView)
+                .frame(height: state.webExpanded ? 190 : 2)
+                .clipped()
+                .overlay {
+                    if state.dimmed && state.webExpanded {
+                        Color.black.opacity(0.55)
+                            .onTapGesture { state.dimmed = false }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .background(Color(red: 0.09, green: 0.07, blue: 0.11))
+        }
+        .background(M7Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
 
+    // MARK: - 当前进度卡
+
+    private var stepCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(state.engine.isRunning ? "当前任务" : "最近记录")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(M7Theme.onSurface)
+                Spacer()
                 if state.engine.isRunning {
-                    Text(state.engine.currentStep)
-                        .font(.caption2)
-                        .foregroundStyle(.blue)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
+                    Button("停止") { state.engine.stop() }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
                 }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: state.engine.isRunning ? "arrow.triangle.2.circlepath" : "checkmark.seal.fill")
+                    .foregroundStyle(state.engine.isRunning ? M7Theme.primary : M7Theme.success)
+                Text(state.engine.currentStep.isEmpty
+                     ? (state.logs.last?.message ?? "等待开始")
+                     : state.engine.currentStep)
+                    .font(.caption)
+                    .foregroundStyle(M7Theme.onSurfaceVariant)
+                    .lineLimit(2)
+            }
+            if state.engine.isRunning {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(M7Theme.primary)
+            }
+        }
+        .padding(14)
+        .background(M7Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
 
-                Divider()
+    // MARK: - 底部大号渐变主按钮
 
-                // 日志
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(state.logs) { line in
+    private var primaryAction: some View {
+        VStack(spacing: 0) {
+            Button {
+                if state.engine.isRunning {
+                    state.engine.stop()
+                } else {
+                    state.runFlow(id: state.selectedFlowID)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: state.engine.isRunning ? "stop.circle.fill" : "play.circle.fill")
+                        .font(.title3)
+                    Text(state.engine.isRunning ? "停止" : "开始日常领奖")
+                        .font(.headline.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(LinearGradient(colors: [M7Theme.primary, M7Theme.primaryEnd],
+                                           startPoint: .leading, endPoint: .trailing))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .shadow(color: M7Theme.primary.opacity(0.28), radius: 8, y: 4)
+            }
+            .disabled(!state.bridgeReady && !state.engine.isRunning)
+            .opacity((!state.bridgeReady && !state.engine.isRunning) ? 0.5 : 1)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+        }
+        .background(M7Theme.bg)
+    }
+
+    // MARK: - 底部 Tab 栏
+
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(M7Tab.allCases, id: \.self) { item in
+                Button {
+                    state.tab = item
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 19))
+                        Text(item.title)
+                            .font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(state.tab == item ? M7Theme.primary : M7Theme.onSurfaceVariant.opacity(0.65))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+        .background(M7Theme.card)
+        .overlay(alignment: .top) {
+            Rectangle().fill(M7Theme.outlineVariant).frame(height: 1)
+        }
+    }
+
+    // MARK: - 任务页
+
+    private var tasksView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("常用任务")
+            taskCard(icon: "sparkles.rectangle.stack.fill", title: "日常领奖",
+                     subtitle: "委托 · 邮件 · 支援 · 勋礼 · 短信 · 成就 · 实训",
+                     id: "daily_rewards", accent: M7Theme.primary)
+            taskCard(icon: "checklist", title: "每日实训",
+                     subtitle: "领取实训任务卡片与档位礼盒",
+                     id: "training", accent: M7Theme.secondary)
+
+            sectionHeader("单项领奖")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                miniTask(icon: "envelope.open.fill", title: "委托", id: "dispatch")
+                miniTask(icon: "mail.stack.fill", title: "邮件", id: "mail")
+                miniTask(icon: "gift.fill", title: "支援礼盒", id: "assist")
+                miniTask(icon: "ticket.fill", title: "无名勋礼", id: "srpass")
+                miniTask(icon: "trophy.fill", title: "成就", id: "achievement")
+                miniTask(icon: "bubble.left.and.bubble.right.fill", title: "短信", id: "message")
+            }
+
+            sectionHeader("流程与调试")
+            ForEach(state.flows.filter { !["daily_rewards", "training", "dispatch", "mail", "assist", "srpass", "achievement", "message"].contains($0.id) }) { flow in
+                Button { state.runFlow(id: flow.id) } label: {
+                    HStack {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(M7Theme.secondary)
+                        Text(flow.name)
+                            .font(.subheadline)
+                            .foregroundStyle(M7Theme.onSurface)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(M7Theme.onSurfaceVariant.opacity(0.5))
+                    }
+                    .padding(13)
+                    .background(M7Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            HStack(spacing: 10) {
+                actionChip("探测画面", icon: "scope") { Task { await state.engine.probeOnce() } }
+                actionChip("抓一帧", icon: "camera.fill") { Task { await state.engine.captureOnce() } }
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(M7Theme.onSurface)
+            .padding(.top, 4)
+    }
+
+    private func taskCard(icon: String, title: String, subtitle: String,
+                          id: String, accent: Color) -> some View {
+        Button { state.runFlow(id: id) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(accent)
+                    .frame(width: 42, height: 42)
+                    .background(accent.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(M7Theme.onSurface)
+                    Text(subtitle).font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant).lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(M7Theme.onSurfaceVariant.opacity(0.5))
+            }
+            .padding(14)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        }
+    }
+
+    private func miniTask(icon: String, title: String, id: String) -> some View {
+        Button { state.runFlow(id: id) } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(M7Theme.primary)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(M7Theme.onSurface)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func actionChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.caption)
+                Text(title).font(.caption.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .foregroundStyle(M7Theme.onSurface)
+        }
+    }
+
+    // MARK: - 日志页
+
+    private var logsView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("运行日志")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(M7Theme.onSurface)
+                Spacer()
+                Button("清空") { state.logs.removeAll() }
+                    .font(.caption)
+                    .foregroundStyle(M7Theme.primary)
+            }
+           ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(state.logs) { line in
+                            HStack(alignment: .top, spacing: 6) {
+                                Circle()
+                                    .fill(line.level == "ERROR" ? Color.red :
+                                          line.level == "WARN" ? Color.orange : M7Theme.success)
+                                    .frame(width: 6, height: 6)
+                                    .padding(.top, 5)
                                 Text(line.formatted)
                                     .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(line.level == "ERROR" ? .red :
-                                                     line.level == "WARN" ? .orange : .primary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(line.id)
+                                    .foregroundStyle(line.level == "ERROR" ? .red : M7Theme.onSurface)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(line.id)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
                     }
-                    .frame(height: 160)
-                    .onChange(of: state.logs.count) { _ in
-                        if let last = state.logs.last {
-                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                        }
+                    .padding(12)
+                }
+                .background(M7Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .frame(minHeight: 360)
+                .onChange(of: state.logs.count) { _ in
+                    if let last = state.logs.last {
+                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
             }
-            .navigationTitle("三月七 · iOS 实验版")
-            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    // MARK: - 设置页
+
+    private var settingsView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("用哪个游戏")
+            VStack(spacing: 8) {
+                ForEach(CloudMode.allCases) { m in
+                    Button {
+                        state.switchMode(m)
+                    } label: {
+                        HStack {
+                            Image(systemName: m == .game1080 ? "desktopcomputer" : "iphone")
+                                .foregroundStyle(state.mode == m ? M7Theme.primary : M7Theme.onSurfaceVariant)
+                            VStack(alignment: .leading) {
+                                Text(m.displayName).font(.subheadline.weight(.medium))
+                                Text(m == .game1080 ? "电脑模式，免 Shizuku / Root" : "米哈游通行证登录")
+                                    .font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant)
+                            }
+                            Spacer()
+                            if state.mode == m {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(M7Theme.primary)
+                            }
+                        }
+                        .padding(13)
+                        .background(state.mode == m ? M7Theme.surfaceVariant : M7Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .foregroundStyle(M7Theme.onSurface)
+                    }
+                }
+            }
+            sectionHeader("账号与会话")
+            VStack(spacing: 8) {
+                settingsRow(icon: "rectangle.portrait.and.arrow.right", title: "重载页面") { state.host.reload() }
+                settingsRow(icon: "power", title: "退出云游戏（停止计时）") {
+                    Task { await state.host.exitCloudGame() }
+                }
+                settingsRow(icon: "trash", title: "清空登录数据", destructive: true) {
+                    Task { await state.host.clearLoginData() }
+                }
+            }
+            sectionHeader("关于")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("三月七小助手 · iOS 实验版 0.1.0")
+                    .font(.caption.weight(.semibold)).foregroundStyle(M7Theme.onSurface)
+                Text("桥接脚本与任务逻辑移植自 GPL-3.0 开源项目 March7thAssistant。运行时需留在 App 内、保持亮屏；仅供个人技术研究，请注意游戏条款风险。")
+                    .font(.caption2).foregroundStyle(M7Theme.onSurfaceVariant)
+            }
+            .padding(14)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func settingsRow(icon: String, title: String, destructive: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon)
+                    .foregroundStyle(destructive ? .red : M7Theme.primary)
+                Text(title).font(.subheadline).foregroundStyle(destructive ? .red : M7Theme.onSurface)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(M7Theme.onSurfaceVariant.opacity(0.5))
+            }
+            .padding(13)
+            .background(M7Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
 }

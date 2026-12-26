@@ -68,9 +68,11 @@ enum JSONValue: Codable, Equatable {
     func hasSameShape(as other: JSONValue) -> Bool {
         switch (self, other) {
         case (.int, .double), (.double, .int): return true
-        case (.array(let lhs), .array(let rhs)):
-            guard let expected = rhs.first(where: { $0 != .null }) else { return true }
-            return lhs.allSatisfy { $0 == .null || $0.hasSameShape(as: expected) }
+        case (.array, .array):
+            // Arrays in the official schema include heterogeneous tuple rows and
+            // nullable support slots. Their element rules are validated below by
+            // the owning setting; only the top-level JSON type is generic.
+            return true
         case (.object(let lhs), .object(let rhs)):
             return lhs.allSatisfy { key, value in
                 guard let expected = rhs[key], value != .null else { return true }
@@ -303,6 +305,11 @@ struct TaskConfiguration: Codable, Equatable {
                       let count = fields[2].intValue, (1...999).contains(count) else {
                     throw CoreContractError.invalid("体力计划格式无效")
                 }
+            }
+        }
+        if let friends = values["borrow_friends"]?.arrayValue {
+            guard friends.allSatisfy({ $0 == .null || $0.stringValue?.isEmpty == false }) else {
+                throw CoreContractError.invalid("助战列表只能包含角色名或空位")
             }
         }
         if let codes = values["redemption_code"]?.arrayValue {

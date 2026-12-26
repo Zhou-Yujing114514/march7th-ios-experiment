@@ -360,8 +360,8 @@ struct ContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .shadow(color: M7Theme.primary.opacity(0.28), radius: 8, y: 4)
             }
-            .disabled(!state.bridgeReady && !state.engine.isRunning && !state.official.isBusy)
-            .opacity((!state.bridgeReady && !state.engine.isRunning && !state.official.isBusy) ? 0.5 : 1)
+            .disabled(primaryDisabled)
+            .opacity(primaryDisabled ? 0.5 : 1)
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
         }
         .background(M7Theme.bg)

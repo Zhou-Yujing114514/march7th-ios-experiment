@@ -1,5 +1,9 @@
 # 三月七小助手 · iOS 实验版（March7thAssistant iOS Experiment）
 
+> ⚠️ **本仓库属于个人折腾，目前不建议用户使用。**
+>
+> 这是个人技术验证工程：任务库尚未完整移植，识别与操作流程未充分验证，仅支持前台亮屏运行，且自动化代肝违反游戏服务条款、存在账号封禁风险。仅供学习研究与自主实验，请勿用于正式账号。
+
 基于开源项目 [moesnow/March7thAssistant](https://github.com/moesnow/March7thAssistant)（m7a.top）的 **安卓「网页版」机制** 移植的 iOS 技术验证工程。
 
 沿用 GPL-3.0 协议。核心桥接脚本 `March7thiOS/Resources/bridge.js` 直接复刻自 m7a 安卓端，仅新增一层 `ios_channel_adapter.js` 适配 WKWebView 消息通道。
@@ -19,7 +23,7 @@ iOS 上唯一需要改动的，是把 Android 的 `WebMessageListener`（支持 
 ### 方式一：GitHub 云构建（无需本地 Mac）
 
 - 推送到 `main` 会自动触发 `.github/workflows/ios-build.yml`，在 GitHub 的 `macos-latest` runner 上执行真实 `xcodebuild`，产出 `march7th-ios-unsigned.ipa` 并作为 Actions artifact 上传。
-- **未签名 IPA 不能直接安装到 iPhone**，只用于验证编译与打包。已验证通过：GitHub Actions run `51809374300` 全绿。
+- **未签名 IPA 不能直接安装到 iPhone**，只用于验证编译与打包。已验证通过：GitHub Actions run `51885906923` 全绿。
 - 想在纯云端产出**可直接安装的签名 IPA**：在仓库 Settings → Secrets and variables → Actions 配置三个 Secret，然后手动触发 `iOS Signed IPA (Personal Team)`：
   - `IOS_CERT_P12`：个人开发者证书导出的 `.p12` 文件 base64
   - `IOS_CERT_PASSWORD`：`.p12` 密码

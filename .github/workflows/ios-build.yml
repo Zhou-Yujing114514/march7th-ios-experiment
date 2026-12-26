@@ -11,6 +11,12 @@ on:
       - "docs/**"
       - "LICENSE"
   workflow_dispatch:
+    inputs:
+      runner_label:
+        description: "Override macOS runner label (leave empty for macos-latest)"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: ios-cloud-${{ github.ref }}
@@ -48,13 +54,15 @@ jobs:
   verify-and-build:
     name: Swift tests and xcodebuild
     needs: verify-contracts
-    # Do not pin this to a numbered image. GitHub retires fixed labels ahead of
-    # the floating one, and a retired label leaves the job queued indefinitely
-    # instead of failing loudly; macos-latest is the only value that keeps a
-    # runner reachable without maintenance.
-    runs-on: macos-latest
+    # Push builds use floating macos-latest; workflow_dispatch can override the
+    # label when one GitHub-hosted macOS pool stops allocating runners. Notice
+    # this is about GitHub Actions cloud macOS runners, not local Xcode.
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label != '') && inputs.runner_label || 'macos-latest' }}
     timeout-minutes: 45
     steps:
+      - name: Record runner boot
+        id: boot
+        run: echo "booted=1" >> "$GITHUB_OUTPUT"
       - name: Checkout with pinned automation core
         uses: actions/checkout@v4
         with:
@@ -67,6 +75,80 @@ jobs:
       # xcframework, so the runtime has to exist before xcodebuild runs. xvenv
       # builds a venv for the target interpreter version, hence 3.14 here rather
       # than whatever 3.x resolves to.
+      - name: Set up Python 3.14 for the iOS runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.11"
+
+      - name: Cache iOS runtime downloads
+        uses: actions/cache@v4
+        with:
+          path: .build/ios-runtime/cache
+          key: ios-runtime-${{ hashFiles('AutomationCore/scripts/ios-requirements.txt') }}
+          restore-keys: |
+            ios-runtime-
+
+      - name: Resolve Python.xcframework and iOS wheels
+        run: bash AutomationCore/scripts/resolve_ios_wheels.sh
+
+      - name: Xcode version and schemes
+        run: |
+          xcodebuild -version
+          xcodebuild -project March7thiOS.xcodeproj -list
+
+      - name: Build unsigned iOS App
+        run: |
+          set -o pipefail
+          xcodebuild -project March7thiOS.xcodeproj \
+            -scheme March7thiOS \
+            -configuration Debug \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Debug-iphoneos/March7thiOS.app Payload/
+          zip -qry march7th-ios-unsigned.ipa Payload
+          shasum -a 256 march7th-ios-unsigned.ipa > march7th-ios-unsigned.sha256
+          ls -lh march7th-ios-unsigned.ipa
+
+      - name: Upload build and verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: march7th-ios-unsigned
+          path: |
+            march7th-ios-unsigned.ipa
+            march7th-ios-unsigned.sha256
+            xcodebuild.log
+            AutomationCore/contracts/*.json
+            .build/ios-runtime/dist/manifest.json
+          retention-days: 30
+
+  # Cloud runner failover: if the primary macOS job never started a runner
+  # (queued and cancelled by GitHub before running a single step), retry on an
+  # independent macOS pool. If a runner DID start and compilation failed
+  # (outputs.booted == '1'), never rerun a failing build on another pool.
+  verify-and-build-fallback:
+    name: Swift tests and xcodebuild (fallback pool)
+    needs: [verify-contracts, verify-and-build]
+    if: ${{ always() && !cancelled() && needs.verify-contracts.result == 'success' && needs.verify-and-build.result != 'success' && needs.verify-and-build.outputs.booted != '1' }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label == 'macos-15') && 'macos-14' || 'macos-15' }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout with pinned automation core
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Run Swift core contract tests
+        run: swift test
+
       - name: Set up Python 3.14 for the iOS runtime
         uses: actions/setup-python@v5
         with:

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import UIKit
 
 /// 网页版两种视口模式，与 m7a 安卓版一致。

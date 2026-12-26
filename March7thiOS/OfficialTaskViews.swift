@@ -4,7 +4,7 @@ import UIKit
 
 // MARK: - 任务副标题与图标（对齐官方 TaskTexts / TaskPages 的 brief 规则）
 
-enum InstanceCatalog {
+struct InstanceCatalog {
     static let shared = InstanceCatalog()
 
     private(set) var namesByType: [String: [String: String]] = [:]

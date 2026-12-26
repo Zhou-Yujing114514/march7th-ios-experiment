@@ -23,6 +23,12 @@ final class RewardTasks {
         await sleep(350)
     }
 
+    private func clickEither(_ first: @escaping () async -> Bool,
+                             _ second: @escaping () async -> Bool) async -> Bool {
+        if await first() { return true }
+        return await second()
+    }
+
     // MARK: - 委托（tasks/reward/dispatch.py）
 
     func collectDispatch() async -> Bool {
@@ -110,8 +116,8 @@ final class RewardTasks {
         }
         guard await nav.changeTo(.visa) else { return false }
         await sleep(500)
-        if await nav.clickTemplate("share/reward/assist/gift.png", threshold: 0.75)
-            || await nav.clickText("领取") {
+        if await clickEither({ await self.nav.clickTemplate("share/reward/assist/gift.png", threshold: 0.75) },
+                             { await self.nav.clickText("领取") }) {
             await claimAndClose("支援礼盒")
             return true
         }
@@ -125,8 +131,8 @@ final class RewardTasks {
         log("→ 无名勋礼")
         guard await nav.changeTo(.pass) else { return false }
         await sleep(500)
-        if await nav.clickTemplate("zh_CN/reward/pass/one_key_receive.png", threshold: 0.75)
-            || await nav.clickText("一键领取") {
+        if await clickEither({ await self.nav.clickTemplate("zh_CN/reward/pass/one_key_receive.png", threshold: 0.75) },
+                             { await self.nav.clickText("一键领取") }) {
             await claimAndClose("无名勋礼")
             return true
         }
@@ -140,8 +146,8 @@ final class RewardTasks {
         log("→ 成就奖励")
         guard await nav.changeTo(.achievement) else { return false }
         await sleep(500)
-        if await nav.clickTemplate("zh_CN/reward/achievement/one_key_receive.png", threshold: 0.75)
-            || await nav.clickText("一键领取") {
+        if await clickEither({ await self.nav.clickTemplate("zh_CN/reward/achievement/one_key_receive.png", threshold: 0.75) },
+                             { await self.nav.clickText("一键领取") }) {
             await claimAndClose("成就奖励")
             return true
         }
@@ -163,7 +169,8 @@ final class RewardTasks {
         }
         try? await hostTapMenuMessage()
         await sleep(600)
-        if await nav.clickText("领取") || await nav.clickTemplate("share/reward/message/unread_incoming_message_icon.png", threshold: 0.72) {
+        if await clickEither({ await self.nav.clickText("领取") },
+                             { await self.nav.clickTemplate("share/reward/message/unread_incoming_message_icon.png", threshold: 0.72) }) {
             await claimAndClose("短信奖励")
             return true
         }
@@ -173,7 +180,7 @@ final class RewardTasks {
 
     private func hostTapMenuMessage() async {
         // 短信图标在手机菜单右侧，先按 m7a screens.json 的 hotkey_message='p' 兜底
-        await nav.host.tapKey("p")
+        try? await nav.host.tapKey("p")
     }
 
     // MARK: - 每日实训（tasks/reward/quest.py）

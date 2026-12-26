@@ -96,8 +96,10 @@ final class ScreenNavigator {
 
     func hasText(_ targets: [String], crop: Crop? = nil,
                  frame: UIImage? = nil) async -> Bool {
-        guard let frame = frame ?? (try? await capture()) else { return false }
-        return (await VisionHelper.findAnyText(targets, in: frame, crop: crop)) != nil
+        let actual: UIImage
+        if let frame { actual = frame }
+        else { actual = (try? await capture()) ?? UIImage() }
+        return (await VisionHelper.findAnyText(targets, in: actual, crop: crop)) != nil
     }
 
     /// 识别当前界面（先看弹窗，再按关键字与模板）
@@ -125,7 +127,7 @@ final class ScreenNavigator {
     func closeItemReward() async -> Bool {
         for _ in 0..<3 {
             let frame = (try? await capture()) ?? UIImage()
-            if !(await VisionHelper.findAnyText(["获得物品"], in: frame)) { return true }
+            if (await VisionHelper.findAnyText(["获得物品"], in: frame)) == nil { return true }
             if await clickTemplate("zh_CN/base/click_close.png",
                                    threshold: 0.75, scales: [0.8, 0.9, 1.0, 1.1]) {
                 await sleep(350)
@@ -193,8 +195,8 @@ final class ScreenNavigator {
             return await clickText("星际和平指南", crop: icons)
 
         case .dispatch:
-            return await clickTemplate("share/menu/dispatch.png", crop: icons, threshold: 0.75)
-                || await clickText("委托", crop: icons)
+            if await clickTemplate("share/menu/dispatch.png", crop: icons, threshold: 0.75) { return true }
+            return await clickText("委托", crop: icons)
 
         case .mail:
             try? await host.click(x: 1867, y: 271)
@@ -209,12 +211,12 @@ final class ScreenNavigator {
             return false
 
         case .pass:
-            return await clickTemplate("share/menu/pass.png", crop: icons, threshold: 0.75)
-                || await clickText("无名勋礼", crop: icons)
+            if await clickTemplate("share/menu/pass.png", crop: icons, threshold: 0.75) { return true }
+            return await clickText("无名勋礼", crop: icons)
 
         case .achievement:
-            return await clickTemplate("share/menu/achievement.png", crop: icons, threshold: 0.75)
-                || await clickText("成就", crop: icons)
+            if await clickTemplate("share/menu/achievement.png", crop: icons, threshold: 0.75) { return true }
+            return await clickText("成就", crop: icons)
 
         case .redemption:
             if await clickTemplate("share/menu/more.png", threshold: 0.78, scales: [0.8, 0.9, 1.0, 1.1]) {

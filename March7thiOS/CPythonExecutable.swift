@@ -20,6 +20,14 @@ import Foundation
 /// live on disk. Resolving this once keeps the failure message specific: a
 /// missing framework and a missing core are different problems and should not
 /// collapse into "runtime unavailable".
+/// A setup problem with a message meant for the person holding the phone.
+/// `Result` only accepts an `Error` failure, and a bare `String` cannot conform
+/// to it, so the detail is wrapped instead of silently losing it.
+struct CPythonSetupError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 struct CPythonEnvironment {
     /// Directory that contains `lib/python3.14`; passed to PyConfig.home.
     let home: URL
@@ -39,14 +47,14 @@ struct CPythonEnvironment {
     /// The interpreter's home is not always the framework root: some builds ship
     /// the standard library under `Resources/`. Probe instead of assuming, and
     /// report the concrete path that was checked when nothing matches.
-    static func resolve(bundle: Bundle = .main) -> Result<CPythonEnvironment, String> {
+    static func resolve(bundle: Bundle = .main) -> Result<CPythonEnvironment, CPythonSetupError> {
         guard let frameworksURL = bundle.privateFrameworksURL else {
-            return .failure("无法定位 App 的 Frameworks 目录")
+            return .failure(CPythonSetupError("无法定位 App 的 Frameworks 目录"))
         }
         let framework = frameworksURL.appendingPathComponent("Python.framework", isDirectory: true)
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: framework.path) else {
-            return .failure("Python.xcframework 尚未嵌入（缺少 Frameworks/Python.framework）")
+            return .failure(CPythonSetupError("Python.xcframework 尚未嵌入（缺少 Frameworks/Python.framework）"))
         }
 
         let homeCandidates = [
@@ -58,19 +66,19 @@ struct CPythonEnvironment {
             fileManager.fileExists(atPath: $0.appendingPathComponent("lib/python\(pythonVersion)/os.py").path)
         }) else {
             let checked = homeCandidates.map(\.path).joined(separator: "、")
-            return .failure("Python.framework 内找不到标准库，已检查：\(checked)")
+            return .failure(CPythonSetupError("Python.framework 内找不到标准库，已检查：\(checked)"))
         }
 
         guard let resourceURL = bundle.resourceURL else {
-            return .failure("无法定位 App 的 Resources 目录")
+            return .failure(CPythonSetupError("无法定位 App 的 Resources 目录"))
         }
         let coreRoot = resourceURL.appendingPathComponent("March7thCore", isDirectory: true)
         guard fileManager.fileExists(atPath: coreRoot.appendingPathComponent("module").path) else {
-            return .failure("官方核心未打包（缺少 March7thCore/module）")
+            return .failure(CPythonSetupError("官方核心未打包（缺少 March7thCore/module）"))
         }
         let shimDirectory = coreRoot.appendingPathComponent("ios", isDirectory: true)
         guard fileManager.fileExists(atPath: shimDirectory.appendingPathComponent("ios_task.py").path) else {
-            return .failure("iOS 入口未打包（缺少 March7thCore/ios/ios_task.py）")
+            return .failure(CPythonSetupError("iOS 入口未打包（缺少 March7thCore/ios/ios_task.py）"))
         }
 
         // A missing site-packages directory is not fatal: the official core only
@@ -121,7 +129,7 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
         case .success:
             return RuntimeAvailability(isAvailable: true, detail: "CPython \(CPythonEnvironment.pythonVersion) 已嵌入")
         case .failure(let reason):
-            return .unavailable(reason)
+            return .unavailable(reason.description)
         }
     }
 
@@ -135,7 +143,7 @@ final class CPythonExecutable: PythonExecutable, @unchecked Sendable {
         case .success(let resolved):
             environment = resolved
         case .failure(let reason):
-            throw OfficialRuntimeError.unavailable(reason)
+            throw OfficialRuntimeError.unavailable(reason.description)
         }
 
         guard claimRun(requestID: request.id, sink: onEvent) else {

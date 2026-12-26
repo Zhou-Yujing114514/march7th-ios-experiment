@@ -1,40 +1,51 @@
-name: iOS native wheel builds
+name: iOS wheel availability guard
+
+# The iOS runtime pulls its native dependencies from pypi.flet.dev, a
+# third-party index. If a pinned version is withdrawn there the build fails
+# later with an opaque ResolutionImpossible, so this guard checks the pins
+# directly and names the offending requirement.
+#
+# The former cibuildwheel cross-compile matrix lived here. It is gone because
+# every requirement now has a published iPhone wheel: pyclipper 1.4.0 resolves
+# from the index, and psutil cannot be compiled for iOS at all (its OSX backend
+# needs libproc, /proc and kvm), so it ships as a pure-Python stand-in instead.
+# build_ios_binary_wheel.sh is kept for a future requirement that only
+# publishes an sdist.
 
 on:
   push:
     paths:
       - ".github/workflows/ios-binary-wheels.yml"
-      - "AutomationCore/scripts/build_ios_binary_wheel.sh"
+      - "AutomationCore/scripts/ios-requirements.txt"
+      - "AutomationCore/scripts/check_ios_wheels.py"
+      - "AutomationCore/scripts/ios_wheel_overrides.py"
+  pull_request:
+    paths:
+      - ".github/workflows/ios-binary-wheels.yml"
+      - "AutomationCore/scripts/ios-requirements.txt"
+      - "AutomationCore/scripts/check_ios_wheels.py"
+      - "AutomationCore/scripts/ios_wheel_overrides.py"
+  schedule:
+    # The index is third-party: re-check weekly so a withdrawal is caught
+    # before it breaks a release build.
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 jobs:
-  build-wheel:
-    name: ${{ matrix.package }} ${{ matrix.version }} for iPhone
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - package: pyclipper
-            version: 1.4.0
-          - package: psutil
-            version: 7.2.2
+  verify-wheels:
+    name: Every pinned requirement is installable on iPhone
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14.11"
-      - name: Cross-compile CPython 3.14 arm64 iPhone wheel
+          python-version: "3.13"
+      - name: Check pypi.flet.dev coverage
+        run: python AutomationCore/scripts/check_ios_wheels.py
+      - name: Verify the psutil stand-in still builds
         run: |
-          set -o pipefail
-          bash AutomationCore/scripts/build_ios_binary_wheel.sh "${{ matrix.package }}" "${{ matrix.version }}" 2>&1 | tee "ios-${{ matrix.package }}-${{ matrix.version }}.log"
-      - name: Upload wheel and build evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-${{ matrix.package }}-${{ matrix.version }}-cp314
-          path: |
-            .build/ios-binary-${{ matrix.package }}/dist/
-            ios-${{ matrix.package }}-${{ matrix.version }}.log
-          if-no-files-found: warn
-          retention-days: 14
+          set -euo pipefail
+          out="$RUNNER_TEMP/standin"
+          python AutomationCore/scripts/ios_wheel_overrides.py \
+            --package psutil --out-dir "$out"
+          test -f "$out/psutil-7.2.2-py3-none-any.whl"

@@ -14,27 +14,19 @@
 
 import Foundation
 
-// MARK: - Python stdout/stderr sink
+// MARK: - Native lifecycle logs
 
-/// C 层把 Python 的 print、logging、警告和 traceback 逐行回调到这里。
-/// 回调可能发生在 Python 工作线程，因此统一切回主线程写入日志区。
+/// 解释器初始化、任务开始/结束等 Swift 侧生命周期日志。Python 的 print、
+/// logging、warning 和 traceback 由 ios_task.py 的 _ConsoleTee 捕获，并通过
+/// console 事件进入同一个日志区，避免在 C 层重复替换 sys.stdout。
 enum PythonLogSink {
     static var handler: ((Int32, String) -> Void)?
 
     static func install(_ handler: @escaping (Int32, String) -> Void) {
-        PythonLogSink.handler = handler
-        M7ASetLogCallback(m7aPythonLogCallback, nil)
-    }
-}
-
-@_cdecl("m7a_python_log_callback")
-func m7aPythonLogCallback(_ context: UnsafeMutableRawPointer?,
-                          _ level: Int32,
-                          _ message: UnsafePointer<CChar>?) {
-    guard let message else { return }
-    let text = String(cString: message)
-    DispatchQueue.main.async {
-        PythonLogSink.handler?(level, text)
+        // 生命周期日志可能来自串行任务队列，统一切回主线程再写 @Published。
+        PythonLogSink.handler = { level, message in
+            DispatchQueue.main.async { handler(level, message) }
+        }
     }
 }
 

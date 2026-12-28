@@ -222,6 +222,20 @@ def load_official(core_root: Path):
     return android_task
 
 
+def settings_payload(settings):
+    """官方 build_settings 里是 json.loads(payload)，要的是 JSON 字符串。
+
+    Kotlin 侧传的就是 String；Swift 侧已经把 JSON 解成字典交给这里，若不
+    序列化就会在任务启动第一步抛 TypeError: the JSON object must be str...。
+    已经是字符串时原样透传，避免二次编码。
+    """
+    if isinstance(settings, (bytes, bytearray)):
+        return bytes(settings).decode("utf-8")
+    if isinstance(settings, str):
+        return settings
+    return json.dumps(settings, ensure_ascii=False)
+
+
 def run(core_root, workspace, run_id, task, settings, language, native_bridge, native_host):
     core_root = Path(core_root)
     runtime_root = prepare_workspace(core_root, Path(workspace))
@@ -237,7 +251,7 @@ def run(core_root, workspace, run_id, task, settings, language, native_bridge, n
     try:
         return official.run(
             str(runtime_root), "", -1, "iOS", "iPhone", False,
-            task, settings, False, True, language, bridge,
+            task, settings_payload(settings), False, True, language, bridge,
             frames_dir=str(runtime_root / "frames" / str(run_id)),
             run_mode=official.RUN_MODE_WEBVIEW_CLOUD,
             web_host=host,

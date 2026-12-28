@@ -102,6 +102,31 @@ class IOSEntryTests(unittest.TestCase):
             self.assertIsInstance(calls["kwargs"]["web_host"], ios_task.IOSWebHost)
             self.assertEqual(sys.platform, "ios")
 
+    def test_settings_dict_is_serialised_for_official_json_loads(self):
+        """官方 build_settings 里是 json.loads(payload)，字典必须先序列化。"""
+        calls = {}
+
+        class Official:
+            RUN_MODE_WEBVIEW_CLOUD = "WEBVIEW_CLOUD"
+
+            @staticmethod
+            def run(workdir, token, sdk, version, model, emulator, task, settings,
+                    panel, mute, language, bridge, **kwargs):
+                calls.update(settings=settings)
+                # 复刻官方第一步：必须是 JSON 字符串才能解开。
+                json.loads(settings)
+                return "success"
+
+        settings = {"LINEUP": {"character": "player"}, "NOTE": "中文"}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ios_task, "load_official", return_value=Official), \
+             patch.object(sys, "platform", "ios"):
+            result = ios_task.run(UPSTREAM, Path(directory), "run-C", "ROUTINE", settings,
+                                  "zh_CN", NativeBridge(), NativeHost())
+            self.assertEqual(result, "success")
+            self.assertIsInstance(calls["settings"], str)
+            self.assertEqual(json.loads(calls["settings"]), settings)
+
 
 if __name__ == "__main__":
     unittest.main()

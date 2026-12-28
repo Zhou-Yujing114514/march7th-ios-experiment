@@ -127,6 +127,36 @@ class IOSEntryTests(unittest.TestCase):
             self.assertIsInstance(calls["settings"], str)
             self.assertEqual(json.loads(calls["settings"]), settings)
 
+    def test_official_log_channel_failure_becomes_visible(self):
+        """官方日志通道自身抛错时，界面必须能看到失败原因而不是只剩返回码。"""
+        import logging
+
+        class FakeTaskLog(logging.Handler):
+            def emit(self, record):
+                raise RuntimeError("官方 ERROR 通道自身失败")
+
+        class Official:
+            RUN_MODE_WEBVIEW_CLOUD = "WEBVIEW_CLOUD"
+            _TaskLog = FakeTaskLog
+
+            @staticmethod
+            def run(*args, **kwargs):
+                record = logging.LogRecord("official", logging.ERROR, __file__, 1,
+                                           "真正的原因：OCR 初始化失败", None, None)
+                Official._TaskLog().emit(record)
+                return "runtime_error"
+
+        native = NativeBridge()
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ios_task, "load_official", return_value=Official), \
+             patch.object(sys, "platform", "ios"):
+            result = ios_task.run(UPSTREAM, Path(directory), "run-D", "ROUTINE", {},
+                                  "zh_CN", native, NativeHost())
+        self.assertEqual(result, "runtime_error")
+        messages = [payload["args"][3] for event, payload in native.events
+                    if event == "log" and payload.get("args")]
+        self.assertTrue(any("官方日志通道自身异常" in text for text in messages), messages)
+
 
 if __name__ == "__main__":
     unittest.main()

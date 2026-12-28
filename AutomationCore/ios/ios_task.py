@@ -6,6 +6,7 @@ AutomationCore/upstream and are never translated into a second iOS implementatio
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,36 @@ import sys
 import threading
 import time
 import traceback
+
+
+class ErrorRelay(logging.Handler):
+    """把 ERROR 级记录独立转到日志区，绕开官方 _TaskLog。
+
+    官方的 _TaskLog.emit 在 ERROR 时会先尝试留存出错画面；那条路径一旦抛出
+    异常，logging.Handler.handleError 会把它吞掉（只写 stderr），于是页面上
+    只剩下 "runtime_error" 这个兜底返回码，看不到真正的堆栈。这个 handler 不
+    做任何耗时操作，只把文本转发出去，保证异常原因一定能被看到。
+    """
+
+    def __init__(self, bridge):
+        super().__init__(level=logging.ERROR)
+        self.bridge = bridge
+        self.last_text = None
+        self.formatter = logging.Formatter("%(message)s")
+
+    def emit(self, record):
+        try:
+            text = self.format(record)
+        except Exception:
+            try:
+                text = record.getMessage()
+            except Exception:
+                text = "<无法格式化日志记录>"
+        self.last_text = text
+        try:
+            self.bridge.log(int(record.created * 1000), "ERROR", "DEVICE", text, False)
+        except Exception:
+            pass
 
 
 class IOSHostResult:
@@ -222,6 +253,61 @@ def load_official(core_root: Path):
     return android_task
 
 
+def install_stage_probes(official, bridge):
+    """把官方初始化链条上的每个阶段包一层，失败时能指到具体阶段。
+
+    _run_webcloud 自己在 except 里打 traceback，但真机日志里连一条 ERROR 都
+    没有，光靠返回码无法定位。这里对任务入口真正会调用的几个阶段函数做透明
+    包装：进入打一条 INFO，抛出时打一条带阶段名的 traceback，然后原样再抛，
+    因此不改变官方任何行为。
+    """
+    patched = []
+
+    def wrap(owner, attribute, stage):
+        original = getattr(owner, attribute, None)
+        if original is None or not callable(original):
+            return
+
+        def wrapper(*args, **kwargs):
+            bridge.log(int(time.time() * 1000), "INFO", "TASK", f"阶段开始：{stage}", False)
+            try:
+                return original(*args, **kwargs)
+            except BaseException:
+                bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                           f"阶段失败：{stage}\n" + traceback.format_exc(), False)
+                raise
+
+        setattr(owner, attribute, wrapper)
+        patched.append((owner, attribute, original))
+
+    wrap(official, "build_settings", "解析设置")
+    wrap(official, "_init_android_ocr", "初始化 OCR")
+    try:
+        from module.config import cfg as official_cfg
+        wrap(official_cfg, "set_values", "写入设置")
+    except Exception:
+        bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                   "阶段探测器：导入 module.config 失败\n" + traceback.format_exc(), False)
+    try:
+        from module.localization import load_language  # noqa: F401
+        wrap(sys.modules["module.localization"], "load_language", "加载语言")
+    except Exception:
+        bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                   "阶段探测器：导入 module.localization 失败\n" + traceback.format_exc(), False)
+    try:
+        from module.game import get_game_controller  # noqa: F401
+        wrap(sys.modules["module.game"], "get_game_controller", "创建云游戏控制器")
+    except Exception:
+        bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                   "阶段探测器：导入 module.game 失败\n" + traceback.format_exc(), False)
+    return patched
+
+
+def restore_stage_probes(patched):
+    for owner, attribute, original in reversed(patched):
+        setattr(owner, attribute, original)
+
+
 def settings_payload(settings):
     """官方 build_settings 里是 json.loads(payload)，要的是 JSON 字符串。
 
@@ -248,17 +334,60 @@ def run(core_root, workspace, run_id, task, settings, language, native_bridge, n
     # CloudGameController/LocalGameController modules on iOS.
     if original_platform == "ios":
         sys.platform = "android"
+    relay = ErrorRelay(bridge)
+    relay_targets = [logging.getLogger()]
     try:
-        return official.run(
+        # 官方 Logger 把 propagate 关掉了，只挂在 root 上收不到它的事件，
+        # 必须直接挂到它自己的 logger 上。
+        from utils.logger import log as official_log
+        relay_targets += [official_log.logger, official_log.logger_title]
+    except Exception:
+        pass
+    for target in relay_targets:
+        target.addHandler(relay)
+    original_task_log_emit = None
+    task_log = getattr(official, "_TaskLog", None)
+    if task_log is not None and hasattr(task_log, "emit"):
+        original_task_log_emit = task_log.emit
+
+        def guarded_task_log_emit(handler_self, record):
+            # 官方 ERROR 通道一旦抛错，logging 只会写 stderr，页面上就只剩一个
+            # 返回码。这里把它的失败也变成一条可见日志。
+            try:
+                return original_task_log_emit(handler_self, record)
+            except Exception:
+                try:
+                    bridge.log(int(record.created * 1000), "ERROR", "DEVICE",
+                               "官方日志通道自身异常：\n" + traceback.format_exc(), False)
+                except Exception:
+                    pass
+                return None
+
+        task_log.emit = guarded_task_log_emit
+    patched_stages = install_stage_probes(official, bridge)
+    try:
+        code = official.run(
             str(runtime_root), "", -1, "iOS", "iPhone", False,
             task, settings_payload(settings), False, True, language, bridge,
             frames_dir=str(runtime_root / "frames" / str(run_id)),
             run_mode=official.RUN_MODE_WEBVIEW_CLOUD,
             web_host=host,
         )
+        if code in ("runtime_error", "task_failed") and not relay.last_text:
+            # 官方在 except 里本该打 traceback，却一条 ERROR 都没产生：这时把
+            # 事实说清楚，避免页面上只剩一个看不出原因的返回码。
+            bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                       f"官方核心以 {code} 结束，但运行期间没有产生任何 ERROR 日志，"
+                       "失败原因未能捕获。", False)
+        return code
     except Exception:
         # 与官方 _TaskLog 相同的五参数格式，走唯一 log 通道，不再单独截 stderr。
         bridge.log(int(time.time() * 1000), "ERROR", "TASK", traceback.format_exc(), False)
         raise
     finally:
+        restore_stage_probes(patched_stages)
+        if original_task_log_emit is not None:
+            task_log.emit = original_task_log_emit
+        for target in relay_targets:
+            target.removeHandler(relay)
         sys.platform = original_platform

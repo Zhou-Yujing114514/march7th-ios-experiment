@@ -138,7 +138,7 @@ jobs:
   verify-and-build-fallback:
     name: Swift tests and xcodebuild (fallback pool)
     needs: [verify-contracts, verify-and-build]
-    if: ${{ always() && !cancelled() && needs.verify-contracts.result == 'success' && needs.verify-and-build.result == 'cancelled' }}
+    if: ${{ always() && needs.verify-contracts.result == 'success' && needs.verify-and-build.result == 'cancelled' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_label == 'macos-15') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:

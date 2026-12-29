@@ -376,6 +376,11 @@ def settings_payload(settings):
 def run(core_root, workspace, run_id, task, settings, language, native_bridge, native_host):
     core_root = Path(core_root)
     runtime_root = prepare_workspace(core_root, Path(workspace))
+    # 官方 module.config 里的 VERSION_PATH/EXAMPLE_PATH 是相对路径
+    # （"./assets/config/version.txt"），必须在工作目录下导入。官方 run() 自己
+    # 第一句也是 os.chdir(workdir)；这里提前切，保证阶段探针等提前导入的模块
+    # 在全新启动（进程 CWD 仍在 App 容器）时也能找到资源。
+    os.chdir(runtime_root)
     bridge = IOSBridge(native_bridge, str(run_id))
     host = IOSWebHost(native_host)
     official = load_official(core_root)

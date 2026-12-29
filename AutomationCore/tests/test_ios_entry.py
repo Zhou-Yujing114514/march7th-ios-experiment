@@ -127,6 +127,32 @@ class IOSEntryTests(unittest.TestCase):
             self.assertIsInstance(calls["settings"], str)
             self.assertEqual(json.loads(calls["settings"]), settings)
 
+    def test_working_directory_is_workspace_before_core_imports(self):
+        """官方 module.config 用相对路径 ./assets/config/version.txt，必须先切 CWD。"""
+        import os
+
+        seen = {}
+
+        class Official:
+            RUN_MODE_WEBVIEW_CLOUD = "WEBVIEW_CLOUD"
+
+            @staticmethod
+            def run(workdir, *args, **kwargs):
+                seen["cwd"] = os.getcwd()
+                seen["version"] = Path("./assets/config/version.txt").exists()
+                return "success"
+
+        native = NativeBridge()
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "runtime"
+            with patch.object(ios_task, "load_official", return_value=Official), \
+                 patch.object(sys, "platform", "ios"):
+                ios_task.run(UPSTREAM, workspace, "run-E", "ROUTINE", {}, "zh_CN",
+                             native, NativeHost())
+            self.assertEqual(Path(seen["cwd"]).resolve(), workspace.resolve())
+            # prepare_workspace 必须把 assets/config 的版本文件带到工作区。
+            self.assertTrue(seen["version"])
+
     def test_posix_subprocess_shim_injects_when_extension_missing(self):
         """iOS 没有 _posixsubprocess 时，注入桩让 module.game 的导入链通过。"""
         import importlib.util

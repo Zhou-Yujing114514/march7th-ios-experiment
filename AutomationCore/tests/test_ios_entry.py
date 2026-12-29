@@ -127,6 +127,29 @@ class IOSEntryTests(unittest.TestCase):
             self.assertIsInstance(calls["settings"], str)
             self.assertEqual(json.loads(calls["settings"]), settings)
 
+    def test_posix_subprocess_shim_injects_when_extension_missing(self):
+        """iOS 没有 _posixsubprocess 时，注入桩让 module.game 的导入链通过。"""
+        import importlib.util
+
+        saved = sys.modules.pop("_posixsubprocess", None)
+        try:
+            with patch.object(importlib.util, "find_spec", return_value=None):
+                changed = ios_task._install_posix_subprocess_shim()
+            self.assertTrue(changed)
+            self.assertIn("_posixsubprocess", sys.modules)
+            # 真正调用子进程时必须给出明确错误，而不是静默成功。
+            with self.assertRaises(RuntimeError):
+                sys.modules["_posixsubprocess"].fork_exec()
+        finally:
+            if saved is not None:
+                sys.modules["_posixsubprocess"] = saved
+            else:
+                sys.modules.pop("_posixsubprocess", None)
+
+    def test_posix_subprocess_shim_noop_when_present(self):
+        """扩展已存在（桌面端）时不应替换真实模块。"""
+        self.assertFalse(ios_task._install_posix_subprocess_shim())
+
     def test_official_log_channel_failure_becomes_visible(self):
         """官方日志通道自身抛错时，界面必须能看到失败原因而不是只剩返回码。"""
         import logging

@@ -5,6 +5,7 @@ AutomationCore/upstream and are never translated into a second iOS implementatio
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -14,6 +15,41 @@ import sys
 import threading
 import time
 import traceback
+import types
+
+
+def _install_posix_subprocess_shim():
+    """iOS 沙箱不允许 fork/exec，BeeWare 的 iOS Python 不提供 _posixsubprocess。
+
+    官方 module.game 在导入期无条件加载 ADB 传输层，而 adb_transport 顶部
+    ``import subprocess`` 会立刻 ``from _posixsubprocess import fork_exec``，
+    导致整个游戏模块在任务开始前就 ImportError。云游戏路径永远不会真正启动
+    子进程，因此这里只在扩展确实缺失时注入一个桩，让导入链通过；真正调用
+    Popen/fork_exec 时仍会抛出明确的 RuntimeError，而不是静默失败。
+    """
+    if sys.modules.get("_posixsubprocess") is not None:
+        return False
+    try:
+        if importlib.util.find_spec("_posixsubprocess") is not None:
+            return False
+    except (ImportError, ValueError):
+        pass
+
+    stub = types.ModuleType("_posixsubprocess")
+
+    def fork_exec(*args, **kwargs):
+        raise RuntimeError(
+            "iOS 沙箱不支持 fork/exec，ADB 子进程无法在本机运行；"
+            "云游戏任务不应走到这里"
+        )
+
+    stub.fork_exec = fork_exec
+    sys.modules["_posixsubprocess"] = stub
+    return True
+
+
+# 必须在官方核心（及其 module.game 导入链）之前完成。
+_install_posix_subprocess_shim()
 
 
 class ErrorRelay(logging.Handler):
@@ -29,6 +65,8 @@ class ErrorRelay(logging.Handler):
         super().__init__(level=logging.ERROR)
         self.bridge = bridge
         self.last_text = None
+        # 已经格式化但没能通过 bridge 投递出去的错误，任务结束时补发。
+        self.pending = []
         self.formatter = logging.Formatter("%(message)s")
 
     def emit(self, record):
@@ -43,7 +81,20 @@ class ErrorRelay(logging.Handler):
         try:
             self.bridge.log(int(record.created * 1000), "ERROR", "DEVICE", text, False)
         except Exception:
-            pass
+            self.pending.append(text)
+
+    def flush_pending(self):
+        """把投递失败的错误再试一次；返回本次补发的条数。"""
+        if not self.pending:
+            return 0
+        remaining = []
+        for text in self.pending:
+            try:
+                self.bridge.log(int(time.time() * 1000), "ERROR", "DEVICE", text, False)
+            except Exception:
+                remaining.append(text)
+        self.pending = remaining
+        return len(self.pending) == 0
 
 
 class IOSHostResult:
@@ -373,12 +424,15 @@ def run(core_root, workspace, run_id, task, settings, language, native_bridge, n
             run_mode=official.RUN_MODE_WEBVIEW_CLOUD,
             web_host=host,
         )
-        if code in ("runtime_error", "task_failed") and not relay.last_text:
-            # 官方在 except 里本该打 traceback，却一条 ERROR 都没产生：这时把
-            # 事实说清楚，避免页面上只剩一个看不出原因的返回码。
-            bridge.log(int(time.time() * 1000), "ERROR", "TASK",
-                       f"官方核心以 {code} 结束，但运行期间没有产生任何 ERROR 日志，"
-                       "失败原因未能捕获。", False)
+        if code in ("runtime_error", "task_failed"):
+            # 先补发之前投递失败的错误，再决定是否给出“无堆栈”兜底说明。
+            relay.flush_pending()
+            if not relay.last_text:
+                # 官方在 except 里本该打 traceback，却一条 ERROR 都没产生：这时把
+                # 事实说清楚，避免页面上只剩一个看不出原因的返回码。
+                bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                           f"官方核心以 {code} 结束，但运行期间没有产生任何 ERROR 日志，"
+                           "失败原因未能捕获。", False)
         return code
     except Exception:
         # 与官方 _TaskLog 相同的五参数格式，走唯一 log 通道，不再单独截 stderr。

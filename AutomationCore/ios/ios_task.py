@@ -48,8 +48,108 @@ def _install_posix_subprocess_shim():
     return True
 
 
+def _install_ios_libc_shim():
+    """把 Linux/Android 风格的 libc  soname 重定向到 iOS 系统库。
+
+    现象：OCR 初始化阶段有代码（常见于 ``ctypes.util.find_library("c")``
+    失败后回退到字面量 ``"libc.so"``，或某个 Android 专用依赖直接
+    ``ctypes.CDLL("libc.so")``）调用 ``dlopen("libc.so", 0x6)``。iOS 是
+    硬化运行时：不允许相对路径，且系统里没有 ``/usr/lib/libc.so``，于是
+    直接抛 ``dlopen(libc.so, 0x0006): relative path not allowed``。
+
+    iOS 上 libc/libm/libdl/librt/libpthread 的符号都由
+    ``/usr/lib/libSystem.B.dylib`` 统一导出，因此这里只改写“裸 soname”，
+    不影响带真实路径的加载。每次命中都打印调用栈，便于在日志区定位真正的
+    调用方；若调用方随后请求 Android 专有符号，会在下一步报缺符号。
+    """
+    try:
+        import ctypes
+        import ctypes.util
+    except Exception:
+        return False
+
+    if getattr(ctypes.CDLL, "_ios_libc_shim", False):
+        return False
+
+    # 仅当名字是裸文件名（不含目录分隔符）且属于 Linux 标准 C 库家族时改写。
+    _SONAME_PREFIXES = (
+        "libc.so",
+        "libm.so",
+        "libdl.so",
+        "librt.so",
+        "libpthread.so",
+        "libresolv.so",
+        "libutil.so",
+    )
+    _SYSTEM_LIB = "/usr/lib/libSystem.B.dylib"
+
+    def _redirect(name):
+        if not isinstance(name, str) or "/" in name:
+            return None
+        base = name.split("/")[-1]
+        if base == "libc.so" or base.startswith("libc.so."):
+            return _SYSTEM_LIB
+        if base == "libm.so" or base.startswith("libm.so."):
+            return _SYSTEM_LIB
+        if base == "libdl.so" or base.startswith("libdl.so."):
+            return _SYSTEM_LIB
+        if base == "librt.so" or base.startswith("librt.so."):
+            return _SYSTEM_LIB
+        if base == "libpthread.so" or base.startswith("libpthread.so."):
+            return _SYSTEM_LIB
+        if base == "libresolv.so" or base.startswith("libresolv.so."):
+            return _SYSTEM_LIB
+        if base == "libutil.so" or base.startswith("libutil.so."):
+            return _SYSTEM_LIB
+        return None
+
+    _orig_cdll_init = ctypes.CDLL.__init__
+
+    def _patched_cdll_init(self, *args, **kwargs):
+        name = args[0] if args else kwargs.get("name")
+        target = _redirect(name)
+        if target is not None:
+            try:
+                import logging as _logging
+                import traceback as _tb
+                stack = "".join(_tb.format_stack(limit=12))
+                msg = f"[ios-libc-shim] 重定向 dlopen({name!r}) -> {target}\n{stack}"
+                sys.stderr.write(msg + "\n")
+                # ErrorRelay 只转发 ERROR 级，这里用 error 保证能进 App 日志区。
+                _logging.getLogger("ios-libc-shim").error(msg)
+            except Exception:
+                pass
+            if args:
+                args = (target,) + args[1:]
+            else:
+                kwargs["name"] = target
+        return _orig_cdll_init(self, *args, **kwargs)
+
+    ctypes.CDLL.__init__ = _patched_cdll_init
+    ctypes.CDLL._ios_libc_shim = True
+
+    # 同时修正 find_library，避免调用方拿到 None 后再回退到 "libc.so"。
+    try:
+        _orig_find_library = ctypes.util.find_library
+
+        def _patched_find_library(name):
+            if name in ("c", "m", "dl", "rt", "pthread", "resolv", "util"):
+                return _SYSTEM_LIB
+            try:
+                return _orig_find_library(name)
+            except Exception:
+                return None
+
+        ctypes.util.find_library = _patched_find_library
+    except Exception:
+        pass
+
+    return True
+
+
 # 必须在官方核心（及其 module.game 导入链）之前完成。
 _install_posix_subprocess_shim()
+_install_ios_libc_shim()
 
 
 class ErrorRelay(logging.Handler):
@@ -351,6 +451,29 @@ def install_stage_probes(official, bridge):
     except Exception:
         bridge.log(int(time.time() * 1000), "ERROR", "TASK",
                    "阶段探测器：导入 module.game 失败\n" + traceback.format_exc(), False)
+
+    # 官方 OCR 初始化在内部 catch 后只打印一行异常文本（例如
+    # dlopen(libc.so...)），丢失原始调用帧。这里包一层类方法：只在抛错时
+    # 补完整堆栈，不打印“阶段开始”，避免每帧识别都刷日志。
+    try:
+        from module.ocr.ocr import OCR as _OCR
+        _orig_instance_ocr = _OCR.instance_ocr
+
+        def _ocr_traceback_wrapper(self, *args, **kwargs):
+            try:
+                return _orig_instance_ocr(self, *args, **kwargs)
+            except BaseException:
+                bridge.log(
+                    int(time.time() * 1000), "ERROR", "OCR",
+                    "OCR 调用失败完整堆栈：\n" + traceback.format_exc(), False,
+                )
+                raise
+
+        _OCR.instance_ocr = _ocr_traceback_wrapper
+        patched.append((_OCR, "instance_ocr", _orig_instance_ocr))
+    except Exception:
+        bridge.log(int(time.time() * 1000), "ERROR", "TASK",
+                   "阶段探测器：导入 module.ocr.ocr 失败\n" + traceback.format_exc(), False)
     return patched
 
 
